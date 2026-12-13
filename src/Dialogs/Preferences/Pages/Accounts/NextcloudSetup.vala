@@ -226,19 +226,25 @@ public class Dialogs.Preferences.Pages.NextcloudSetup : Dialogs.Preferences.Page
                 ulong deck_signal_id = 0;
                 deck_signal_id = core_service.deck_detected.connect ((detected_source) => {
                     if (detected_source.id == source.id) {
-                        core_service.disconnect (deck_signal_id);
+                        if (deck_signal_id != 0) {
+                            core_service.disconnect (deck_signal_id);
+                            deck_signal_id = 0;
+                        }
                         show_deck_dialog (source);
                     }
                 });
 
                 core_service.add_caldav_account.begin (source, cancellable, (obj, res) => {
                     response = core_service.add_caldav_account.end (res);
+                    if (deck_signal_id != 0) {
+                        core_service.disconnect (deck_signal_id);
+                        deck_signal_id = 0;
+                    }
 
                     if (response.status) {
                         Services.LogService.get_default ().info ("NextcloudSetup", "Account synced successfully");
                         preferences_dialog.pop_subpage ();
                     } else {
-                        core_service.disconnect (deck_signal_id);
                         Services.LogService.get_default ().error ("NextcloudSetup", "Account sync failed: %s".printf (response.error));
                         main_stack.visible_child_name = "main-page";
                         login_button.is_loading = false;

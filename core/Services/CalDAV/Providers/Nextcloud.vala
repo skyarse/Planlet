@@ -76,6 +76,12 @@ public class Services.CalDAV.Providers.Nextcloud : Object {
 
         try {
             GLib.Bytes stream = yield session.send_and_read_async (message, GLib.Priority.HIGH, cancellable);
+            if (message.status_code < 200 || message.status_code >= 300) {
+                response.status = false;
+                response.error_code = (int) message.status_code;
+                response.error = "HTTP %u".printf (message.status_code);
+                return response;
+            }
 
             parser.load_from_data ((string) stream.get_data (), (ssize_t) stream.get_size ());
 
@@ -86,6 +92,11 @@ public class Services.CalDAV.Providers.Nextcloud : Object {
                 return response;
             }
             var root = root_node.get_object ();
+            if (!root.has_member ("login") || !root.has_member ("poll")) {
+                response.status = false;
+                response.error = "Invalid server response";
+                return response;
+            }
 
             var login_link = root.get_string_member ("login");
 
@@ -108,9 +119,22 @@ public class Services.CalDAV.Providers.Nextcloud : Object {
 
                 poll_msg.request_headers.append ("User-Agent", Constants.SOUP_USER_AGENT);
                 poll_msg.set_request_body_from_bytes ("application/json", new Bytes ("""{ "token": "%s" }""".printf (poll_token).data));
+                if (ignore_ssl) {
+                    poll_msg.accept_certificate.connect (() => {
+                        return true;
+                    });
+                }
 
                 try {
                     GLib.Bytes poll_response = yield session.send_and_read_async (poll_msg, GLib.Priority.HIGH, cancellable);
+
+                    // Nextcloud Login Flow v2 returns 404 until the user completes browser approval;
+                    // reverse proxies may return an empty or HTML 404 body.
+                    if (poll_msg.status_code == Soup.Status.NOT_FOUND) {
+                        yield Util.nap (interval * 1000);
+                        timeout -= interval;
+                        continue;
+                    }
 
                     Json.Parser poll_parser = new Json.Parser ();
                     poll_parser.load_from_data ((string) poll_response.get_data (), (ssize_t) poll_response.get_size ());
@@ -127,7 +151,7 @@ public class Services.CalDAV.Providers.Nextcloud : Object {
                             var login_name = poll_object.get_string_member ("loginName");
                             var app_password = poll_object.get_string_member ("appPassword");
 
-                            var dav_endpoint = yield Core.get_default ().resolve_well_known_caldav (session, server);
+                            var dav_endpoint = yield Core.get_default ().resolve_well_known_caldav (session, server, ignore_ssl);
                             Services.LogService.get_default ().info ("Nextcloud", "Resolved well-known CalDAV endpoint");
 
                             var calendar_home = yield Core.get_default ().resolve_calendar_home (CalDAVType.NEXTCLOUD, dav_endpoint, login_name, app_password, cancellable, ignore_ssl);

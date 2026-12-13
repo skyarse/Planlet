@@ -31,7 +31,7 @@
 | **CalDAV sync & offline resilience** | Direct online sync with limited server quirk handling | Persistent offline write queue with field-level 3-way conflict merge, header offline indicator, relative `VALARM` reminders (libical 3 & 4), weak ETag / URL canonicalization / WebDAV redirect fixes, UI rollback on server errors, and project emoji/description sync via `cal:calendar-description` |
 | **Memory & runtime efficiency** | Eagerly constructs heavy widgets and keeps larger caches in memory | Virtualized `Gtk.GridView` emoji picker, lazy initialization of `ItemSidebarView` / `MultiSelectToolbar` / task rows and on-demand picker popovers (calendars, labels, reminders, attachments, Markdown toolbar), deferred `libspelling` initialization, metadata-only backup listing, disconnectable model/sidebar signals, indexed SQLite WAL database, `GLib.WeakRef`-backed signal cleanup (`Utils.SignalMap`), and post-sync / post-dialog `malloc_trim` |
 | **Backups & dated-page routing** | JSON backups omit reminders and attachments; only Inbox is configurable as default project | Complete JSON backups (with reminders, attachments, and settings) plus a dedicated **Full Backup (.zip)** bundling actual attached files, and a configurable **Dated Pages** default project for Today, Tomorrow, and Scheduled |
-| **Wayland & KDE Plasma** | Targets GNOME defaults; narrow-window, theme, and AppImage audio issues | Built on `org.gnome.Platform//50` (GTK 4.22, libadwaita 1.9), adaptive narrow-window layout, draggable sidebar resize handle, click-outside dismissal across all dialogs and alerts, fixed Dark ↔ Dark Blue theme switching, and crash-free completion audio via `pw-play`/`paplay` in AppImage |
+| **Wayland & KDE Plasma** | Targets GNOME defaults; narrow-window, theme, and AppImage audio issues | Built on `org.gnome.Platform//50` (GTK 4.22, libadwaita 1.9), adaptive narrow-window layout, draggable sidebar resize handle, click-outside dismissal across all dialogs and alerts, fixed Dark ↔ Dark Blue theme switching, and reliable completion audio in both Flatpak (PulseAudio / PipeWire) and AppImage (`pw-play`/`paplay`) |
 | **Smart natural-language dates** | Primarily English date parsing | Bilingual English & Russian date, time, and recurrence recognition in Quick Add & Date Picker committed on trailing space (with future-only year/time roll-forward, `в HH` / `HH:MM`, Russian spoken numerals, monthly/weekday/yearly recurrence like `"каждое 23 число"`, step-by-step and single-phrase start-date + recurrence composition like `"17 июля "` → `"каждые две недели "` or `"каждые две недели с 17 июля"`, live date replacement without manual clear, and automatic title stripping/capitalization) |
 | **Locales & package size** | Ships dozens of locales and bundled emoji data | Keeps English and Russian (`en` / `ru`) only, with a live in-app language switcher in Preferences |
 | **Linux distribution** | Flatpak via Flathub | Signed Flatpak OSTree repository (auto-updates + full Discover / GNOME Software metadata) and self-updating `x86_64` AppImage (`gh-releases-zsync` for Gear Lever) |
@@ -110,12 +110,12 @@ sha256sum -c SHA256SUMS
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — module architecture, SQLite schema, and CalDAV synchronization design.
-- [docs/planify-parity.md](docs/planify-parity.md) — current component status and known gaps.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — module architecture, SQLite schema, and CalDAV synchronization design (in Russian).
+- [docs/planify-parity.md](docs/planify-parity.md) — current component status and known gaps (in Russian).
 
 ## Build & CI
 
-Automated builds, Rust + Meson test suites, Flatpak / signed OSTree / AppImage packaging, GitHub Pages publishing, and Trivy security scans run in [.github/workflows/planlet.yml](.github/workflows/planlet.yml).
+Automated builds, Rust + Meson test suites, Flatpak / signed OSTree / AppImage packaging, Trivy security scans, and weekly stable patch releases run in [.github/workflows/planlet.yml](.github/workflows/planlet.yml), with scheduled security audits in [.github/workflows/trivy-scheduled.yml](.github/workflows/trivy-scheduled.yml).
 
 ## License & Attribution
 

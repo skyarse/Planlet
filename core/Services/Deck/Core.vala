@@ -40,7 +40,8 @@ public class Services.Deck.Core : GLib.Object {
             var client = new Services.Deck.DeckClient (
                 source.caldav_data.deck_base_url,
                 source.caldav_data.username,
-                source.caldav_data.password
+                source.caldav_data.password,
+                source.caldav_data.ignore_ssl
             );
             clients[source.id] = client;
         }
@@ -239,9 +240,9 @@ public class Services.Deck.Core : GLib.Object {
 
             Services.Store.instance ().insert_item (item, true);
         } else {
+            string old_section_id = item.section_id;
             item.content = card_title;
             item.description = card_description;
-            item.section_id = section.id;
             item.extra_data = build_card_extra_data (card_id, stack_id, board_id, card_etag);
 
             if (parsed_duedate != null) {
@@ -259,13 +260,13 @@ public class Services.Deck.Core : GLib.Object {
             }
 
             // Detect section change (card moved between stacks)
-            string old_section_id = item.section_id;
             if (old_section_id != section.id) {
                 item.section_id = section.id;
                 item.extra_data = build_card_extra_data (card_id, stack_id, board_id, card_etag);
                 Services.Store.instance ().move_item (item, project.id, old_section_id, "");
                 Services.EventBus.get_default ().item_moved (item, project.id, old_section_id, "");
             } else {
+                item.section_id = section.id;
                 item.extra_data = build_card_extra_data (card_id, stack_id, board_id, card_etag);
                 Services.Store.instance ().update_item (item);
             }

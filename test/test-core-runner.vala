@@ -86,6 +86,24 @@ void test_caldav_emoji_description () {
     assert_cmpstr (Objects.Project.format_caldav_description (ProjectIconStyle.PROGRESS, "🎬", ""), CompareOperator.EQ, "");
 }
 
+void test_nextcloud_deck_base_url () {
+    var root_dav = new Objects.SourceCalDAVData ();
+    root_dav.server_url = "https://cloud.example.com/remote.php/dav/";
+    assert_cmpstr (root_dav.deck_base_url, CompareOperator.EQ, "https://cloud.example.com/index.php/apps/deck/api/v1.0");
+
+    var custom_port = new Objects.SourceCalDAVData ();
+    custom_port.server_url = "https://cloud.example.com:8443/remote.php/dav/";
+    assert_cmpstr (custom_port.deck_base_url, CompareOperator.EQ, "https://cloud.example.com:8443/index.php/apps/deck/api/v1.0");
+
+    var subpath_dav = new Objects.SourceCalDAVData ();
+    subpath_dav.server_url = "https://example.com/nextcloud/remote.php/dav/";
+    assert_cmpstr (subpath_dav.deck_base_url, CompareOperator.EQ, "https://example.com/nextcloud/index.php/apps/deck/api/v1.0");
+
+    var subpath_base = new Objects.SourceCalDAVData ();
+    subpath_base.server_url = "https://example.com/nextcloud/";
+    assert_cmpstr (subpath_base.deck_base_url, CompareOperator.EQ, "https://example.com/nextcloud/index.php/apps/deck/api/v1.0");
+}
+
 int main (string[] args) {
     Test.init (ref args);
 
@@ -95,6 +113,7 @@ int main (string[] args) {
     Planify.Tests.DateRecognition.register_tests ();
     Test.add_func ("/core/language_resolution", test_language_resolution);
     Test.add_func ("/core/caldav_emoji_description", test_caldav_emoji_description);
+    Test.add_func ("/core/nextcloud_deck_base_url", test_nextcloud_deck_base_url);
 
     return Test.run ();
 }
