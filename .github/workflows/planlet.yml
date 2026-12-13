@@ -4,7 +4,7 @@ on:
   push:
     branches: [dev, main]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -15,12 +15,10 @@ concurrency:
 
 jobs:
   tests:
-    runs-on: ubuntu-24.04
-    container:
-      image: debian:trixie
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -28,8 +26,8 @@ jobs:
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends \
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
             meson ninja-build valac rustc gcc g++ git pkg-config gettext \
             desktop-file-utils appstream python3 ca-certificates \
             libglib2.0-dev-bin gobject-introspection libgirepository1.0-dev \
@@ -73,7 +71,7 @@ jobs:
           meson test -C /tmp/build --suite core --suite cli --suite caldav --print-errorlogs
 
   packages:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -280,38 +278,20 @@ jobs:
 
   security:
     needs: [packages]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: appimage-x86_64
-          path: ${{ runner.temp }}/trivy-artifacts/appimage
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: flatpak-x86_64
-          path: ${{ runner.temp }}/trivy-artifacts/flatpak
-      - name: Install package extraction tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends flatpak ostree
-      - name: Install Trivy
-        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-      - name: Run Trivy security scan
-        run: |
-          bash .github/trivy-scan.sh \
-            --title "Trivy pre-release scan (${GITHUB_REF_NAME})" \
-            --repo . \
-            --appimage "${RUNNER_TEMP}/trivy-artifacts/appimage/Planlet-x86_64.AppImage" \
-            --flatpak "${RUNNER_TEMP}/trivy-artifacts/flatpak/Planlet-x86_64.flatpak"
+    permissions:
+      contents: read
+      security-events: write
+    uses: skyarse/ci-workflows/.github/workflows/trivy.yml@9dac9ef4706b97963e5b0af1f59bdcafb7a73916 # v1.0.0
+    with:
+      title: Trivy pre-release scan (${{ github.ref_name }})
+      appimage-artifact: appimage-x86_64
+      flatpak-artifact: flatpak-x86_64
+      sarif-category: planlet
 
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [tests, packages, security]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       pages: write
@@ -327,7 +307,7 @@ jobs:
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [tests, packages, security, pages]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: write
