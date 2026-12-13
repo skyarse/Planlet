@@ -266,7 +266,21 @@ public class Objects.SourceCalDAVData : Objects.SourceData {
         owned get {
             try {
                 var uri = GLib.Uri.parse (server_url, GLib.UriFlags.NONE);
-                return "%s://%s/index.php/apps/deck/api/v1.0".printf (uri.get_scheme (), uri.get_host () + (uri.get_port () > 0 ? ":%d".printf (uri.get_port ()) : ""));
+                string authority = uri.get_host () + (uri.get_port () > 0 ? ":%d".printf (uri.get_port ()) : "");
+                string path = uri.get_path ();
+                int dav_idx = path.index_of ("/remote.php");
+                if (dav_idx >= 0) {
+                    path = path.substring (0, dav_idx);
+                } else {
+                    int idx_idx = path.index_of ("/index.php");
+                    if (idx_idx >= 0) {
+                        path = path.substring (0, idx_idx);
+                    }
+                }
+                while (path.has_suffix ("/")) {
+                    path = path.substring (0, path.length - 1);
+                }
+                return "%s://%s%s/index.php/apps/deck/api/v1.0".printf (uri.get_scheme (), authority, path);
             } catch (Error e) {
                 return "";
             }

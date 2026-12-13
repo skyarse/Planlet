@@ -547,21 +547,72 @@ public class Util : GLib.Object {
     }
 
     private Gtk.MediaFile? _audio_media = null;
+    private ulong _audio_ended_handler = 0;
+    private ulong _audio_error_handler = 0;
+    private uint _audio_cleanup_timeout = 0;
+    private uint _audio_generation = 0;
     private string? _audio_cache_path = null;
     private bool _audio_cache_checked = false;
 
+    ~Util () {
+        release_audio_media ();
+    }
+
+    private void release_audio_media () {
+        if (_audio_cleanup_timeout != 0) {
+            GLib.Source.remove (_audio_cleanup_timeout);
+            _audio_cleanup_timeout = 0;
+        }
+        if (_audio_media != null) {
+            var media = _audio_media;
+            _audio_media = null;
+            if (_audio_ended_handler != 0) {
+                media.disconnect (_audio_ended_handler);
+                _audio_ended_handler = 0;
+            }
+            if (_audio_error_handler != 0) {
+                media.disconnect (_audio_error_handler);
+                _audio_error_handler = 0;
+            }
+            // Close the underlying GStreamer pipeline immediately so PulseAudio/PipeWire
+            // drops the stream and the desktop taskbar speaker indicator clears.
+            media.clear ();
+        }
+    }
+
+    private void schedule_audio_release (uint gen) {
+        Idle.add (() => {
+            if (_audio_generation == gen) {
+                release_audio_media ();
+            }
+            return false;
+        });
+    }
+
     public void play_audio () {
         if (is_flatpak ()) {
-            if (_audio_media != null) {
-                _audio_media.pause ();
-                _audio_media = null;
-            }
+            release_audio_media ();
+            uint gen = ++_audio_generation;
+
             var media = Gtk.MediaFile.for_resource ("/io/github/skyarse/Planlet/success.ogg");
             media.loop = false;
-            media.notify["ended"].connect (() => {
-                if (_audio_media == media) {
-                    _audio_media = null;
+            _audio_ended_handler = media.notify["ended"].connect (() => {
+                if (_audio_generation == gen && _audio_media != null && _audio_media.ended) {
+                    schedule_audio_release (gen);
                 }
+            });
+            _audio_error_handler = media.notify["error"].connect (() => {
+                if (_audio_generation == gen && _audio_media != null && _audio_media.error != null) {
+                    schedule_audio_release (gen);
+                }
+            });
+            // Fallback teardown in case the media backend misses EOS.
+            _audio_cleanup_timeout = Timeout.add_seconds (5, () => {
+                _audio_cleanup_timeout = 0;
+                if (_audio_generation == gen) {
+                    release_audio_media ();
+                }
+                return false;
             });
             _audio_media = media;
             media.play ();

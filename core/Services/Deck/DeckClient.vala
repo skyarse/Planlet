@@ -25,18 +25,21 @@ public class Services.Deck.DeckClient : Object {
     private string internal_base_url;
     private string username;
     private string password;
+    private bool ignore_ssl;
 
-    public DeckClient (string base_url, string username, string password) {
+    public DeckClient (string base_url, string username, string password, bool ignore_ssl = false) {
         this.base_url = base_url;
         this.internal_base_url = base_url.replace ("/api/v1.0", "");
         this.username = username;
         this.password = password;
+        this.ignore_ssl = ignore_ssl;
         this.session = new Soup.Session ();
+        this.session.timeout = 30;
         this.session.user_agent = Constants.SOUP_USER_AGENT;
     }
 
-    private Soup.Message build_message (string method, string endpoint, string? body = null) throws GLib.Error {
-        var url = base_url + endpoint;
+    private Soup.Message build_message (string method, string endpoint, string? body = null, bool use_internal = false) throws GLib.Error {
+        var url = (use_internal ? internal_base_url : base_url) + endpoint;
         var msg = new Soup.Message (method, url);
         if (msg == null) {
             throw new GLib.IOError.FAILED ("Invalid URL: %s".printf (url));
@@ -47,6 +50,12 @@ public class Services.Deck.DeckClient : Object {
         msg.request_headers.append ("Authorization", "Basic %s".printf (credentials));
         msg.request_headers.append ("OCS-APIRequest", "true");
         msg.request_headers.append ("Content-Type", "application/json");
+
+        if (ignore_ssl) {
+            msg.accept_certificate.connect (() => {
+                return true;
+            });
+        }
 
         if (body != null) {
             msg.set_request_body_from_bytes ("application/json", new Bytes (body.data));
@@ -109,20 +118,9 @@ public class Services.Deck.DeckClient : Object {
     }
 
     private async Json.Object send_object_request (string method, string endpoint, string? body = null, bool use_internal = false) throws GLib.Error {
-        var url = (use_internal ? internal_base_url : base_url) + endpoint;
-        var msg = new Soup.Message (method, url);
-        if (msg == null) {
-            throw new GLib.IOError.FAILED ("Invalid URL: %s".printf (url));
-        }
-        var credentials = Base64.encode (("%s:%s".printf (username, password)).data);
-        msg.request_headers.append ("Authorization", "Basic %s".printf (credentials));
-        msg.request_headers.append ("OCS-APIRequest", "true");
-        msg.request_headers.append ("Content-Type", "application/json");
-        if (body != null) {
-            msg.set_request_body_from_bytes ("application/json", new Bytes (body.data));
-        }
+        var msg = build_message (method, endpoint, body, use_internal);
 
-        Services.LogService.get_default ().debug ("Deck", "%s %s%s\nBody: %s".printf (method, base_url, endpoint, body ?? "(null)"));
+        Services.LogService.get_default ().debug ("Deck", "%s %s%s\nBody: %s".printf (method, use_internal ? internal_base_url : base_url, endpoint, body ?? "(null)"));
 
         var bytes = yield session.send_and_read_async (msg, Priority.DEFAULT, null);
         var response = bytes_to_string (bytes);
@@ -158,14 +156,29 @@ public class Services.Deck.DeckClient : Object {
         return active;
     }
 
+    private static string json_from_builder (Json.Builder builder) {
+        var generator = new Json.Generator ();
+        generator.set_root (builder.get_root ());
+        return generator.to_data (null);
+    }
+
     public async Json.Object create_board (string title, string color) throws GLib.Error {
-        var body = """{"title": "%s", "color": "%s"}""".printf (title, color.replace ("#", ""));
-        return yield send_object_request ("POST", "/boards", body);
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("title"); builder.add_string_value (title);
+        builder.set_member_name ("color"); builder.add_string_value (color.replace ("#", ""));
+        builder.end_object ();
+        return yield send_object_request ("POST", "/boards", json_from_builder (builder));
     }
 
     public async void update_board (int board_id, string title, string color, bool archived = false) throws GLib.Error {
-        var body = """{"title": "%s", "color": "%s", "archived": %s}""".printf (title, color.replace ("#", ""), archived.to_string ());
-        yield send_object_request ("PUT", "/boards/%d".printf (board_id), body);
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("title"); builder.add_string_value (title);
+        builder.set_member_name ("color"); builder.add_string_value (color.replace ("#", ""));
+        builder.set_member_name ("archived"); builder.add_boolean_value (archived);
+        builder.end_object ();
+        yield send_object_request ("PUT", "/boards/%d".printf (board_id), json_from_builder (builder));
     }
 
     public async void delete_board (int board_id) throws GLib.Error {
@@ -178,13 +191,21 @@ public class Services.Deck.DeckClient : Object {
     }
 
     public async Json.Object create_stack (int board_id, string title, int order = 0) throws GLib.Error {
-        var body = """{"title": "%s", "order": %d}""".printf (title, order);
-        return yield send_object_request ("POST", "/boards/%d/stacks".printf (board_id), body);
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("title"); builder.add_string_value (title);
+        builder.set_member_name ("order"); builder.add_int_value (order);
+        builder.end_object ();
+        return yield send_object_request ("POST", "/boards/%d/stacks".printf (board_id), json_from_builder (builder));
     }
 
     public async void update_stack (int board_id, int stack_id, string title, int order = 0) throws GLib.Error {
-        var body = """{"title": "%s", "order": %d}""".printf (title, order);
-        yield send_object_request ("PUT", "/boards/%d/stacks/%d".printf (board_id, stack_id), body);
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("title"); builder.add_string_value (title);
+        builder.set_member_name ("order"); builder.add_int_value (order);
+        builder.end_object ();
+        yield send_object_request ("PUT", "/boards/%d/stacks/%d".printf (board_id, stack_id), json_from_builder (builder));
     }
 
     public async void delete_stack (int board_id, int stack_id) throws GLib.Error {
@@ -245,8 +266,12 @@ public class Services.Deck.DeckClient : Object {
     }
 
     public async Json.Object create_label (int board_id, string title, string color) throws GLib.Error {
-        var body = "{\"title\":\"%s\",\"color\":\"%s\"}".printf (title, color.replace ("#", ""));
-        return yield send_object_request ("POST", "/boards/%d/labels".printf (board_id), body);
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("title"); builder.add_string_value (title);
+        builder.set_member_name ("color"); builder.add_string_value (color.replace ("#", ""));
+        builder.end_object ();
+        return yield send_object_request ("POST", "/boards/%d/labels".printf (board_id), json_from_builder (builder));
     }
 
     public async void assign_label_to_card (int board_id, int stack_id, int card_id, int label_id) throws GLib.Error {
