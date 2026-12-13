@@ -11,12 +11,12 @@
 | Markdown, ссылки, проверка орфографии | Готово | Rust-обработчик непересекающихся спанов (`markdown_spans.rs`), опциональный `libspelling`. |
 | Напоминания и повторы | Готово | Абсолютные и относительные `VALARM` (libical 3/4), локальные уведомления и `TimeMonitor`. |
 | Синхронизация CalDAV / Baïkal / Nextcloud | Готово | Discovery, `sync-collection` + ETag fallback, персистентная `OfflineQueue` с 3-way merge, серверные квирки, синхронизация эмодзи и описаний проектов (`cal:calendar-description`), покрытие mock-server тестами. |
-| Nextcloud Deck | Унаследовано | Работает на коде upstream Planify. |
+| Nextcloud Deck | Унаследовано + исправления | Работает на коде upstream Planify с исправлениями для subpath-установок Nextcloud, `ignore_ssl`, экранирования JSON и переноса карточек между колонками при синхронизации. |
 | Todoist и GNOME DE интеграции | Удалены намеренно | Убраны Todoist (сервис, OAuth-ключи, UI), EDS, GOA, GNOME Shell Search Provider и `org.gnome.ScreenSaver` (используется `org.freedesktop.ScreenSaver`). |
 | Умный ввод дат (`chrono`) | Готово | Поддерживает русский (`ru`), английский (`en`) и испанский (`es`) с двуязычным fallback; в Quick Add распознанная дата вырезается вместе с последующими пробелами, а первая буква оставшегося текста делается заглавной. |
 | Интерфейс, темы и локализация | Готово | GTK 4.22 / libadwaita 1.9 (`org.gnome.Platform//50`), узкие окна, ресайз сайдбара, настройка индикатора просроченных задач на «Сегодня», ленивые попапы пикеров и отложенный `libspelling` для быстрого раскрытия задач на слабых ПК, темы (включая Dark / Dark Blue), языки `en`/`ru` с живым переключением. |
 | Quick Add и CLI | Готово | Отдельные бинарники `io.github.skyarse.Planlet.quick-add` и `io.github.skyarse.Planlet.cli`, связь с основным окном через D-Bus. |
-| Дистрибуция и CI | Готово | Flatpak + подписанный OSTree на GitHub Pages, AppImage + `zsync` (Gear Lever), Trivy security gate, Dependabot. |
+| Дистрибуция и CI | Готово | `ubuntu-26.04`, Flatpak + подписанный OSTree на GitHub Pages, AppImage + `zsync` (Gear Lever), общие workflow Trivy (`skyarse/ci-workflows`), еженедельные патч-релизы, Dependabot auto-merge и автосинхронизация `main` → `dev`. |
 
 ## Известные пробелы
 

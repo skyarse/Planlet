@@ -49,8 +49,8 @@ flowchart LR
 
 ## Сборка и проверка
 
-CI (`.github/workflows/planlet.yml`) выполняет:
+CI (`.github/workflows/planlet.yml` на `ubuntu-26.04`) выполняет:
 1. Unit-тесты Rust (`core/Utils/markdown_spans.rs`) и Meson (`--suite core --suite cli --suite caldav`).
 2. Сборку Flatpak (рантайм `org.gnome.Platform//50`), подписанного GPG OSTree-репозитория и AppImage с `gh-releases-zsync`.
-3. Сканирование безопасности Trivy по репозиторию, распакованному AppImage и Flatpak.
-4. Публикацию OSTree на GitHub Pages и артефактов релиза на GitHub Releases (для `main`).
+3. Сканирование безопасности Trivy через общий workflow `skyarse/ci-workflows` (плюс еженедельный аудит в `trivy-scheduled.yml`).
+4. Публикацию OSTree на GitHub Pages и артефактов релиза на GitHub Releases при ручных релизах и по еженедельному расписанию (пятница 19:00 МСК), а также автоматическое обновление зависимостей (`dependabot-auto-merge.yml`) и синхронизацию `main` → `dev` (`sync-main-to-dev.yml`).
