@@ -5,22 +5,251 @@ on:
     branches: [dev, main]
   pull_request:
     branches: [main, dev]
+  schedule:
+    # Weekly stable patch release cutoff: Friday 19:00 Moscow time (16:00 UTC).
+    - cron: '0 16 * * 5'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a stable release from main if build-affecting changes exist
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'ci' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'schedule' }}
 
 jobs:
+  prepare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      target_sha: ${{ steps.plan.outputs.target_sha }}
+      should_release: ${{ steps.plan.outputs.should_release }}
+      release_mode: ${{ steps.plan.outputs.release_mode }}
+      skip_build: ${{ steps.plan.outputs.skip_build }}
+      channel: ${{ steps.plan.outputs.channel }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - name: Check out history and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine release plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          DISPATCH_RELEASE: ${{ inputs.release || false }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import datetime as dt
+          import os
+          import re
+          import subprocess
+
+          event = os.environ["EVENT_NAME"]
+          ref = os.environ["REF"]
+          github_sha = os.environ["GITHUB_SHA"]
+          actor = os.environ["GITHUB_ACTOR"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          dispatch_release = os.environ["DISPATCH_RELEASE"].lower() == "true"
+
+          def git(*args: str) -> str:
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          def resolve_cutoff_sha() -> str:
+              now = dt.datetime.now(dt.timezone.utc)
+              # Pin exact main tip at Friday 16:00 UTC cutoff even if cron starts late.
+              days_since_friday = (now.weekday() - 4) % 7
+              cutoff = (now - dt.timedelta(days=days_since_friday)).replace(
+                  hour=16, minute=0, second=0, microsecond=0
+              )
+              if cutoff > now:
+                  cutoff -= dt.timedelta(days=7)
+              cutoff_iso = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
+              try:
+                  out = subprocess.check_output(
+                      [
+                          "gh",
+                          "api",
+                          f"repos/{repo}/commits?sha=main&until={cutoff_iso}&per_page=1",
+                          "--jq",
+                          ".[0].sha // empty",
+                      ],
+                      text=True,
+                  ).strip()
+                  if re.fullmatch(r"[0-9a-f]{40}", out):
+                      return out
+              except subprocess.CalledProcessError:
+                  pass
+              return github_sha
+
+          target_sha = resolve_cutoff_sha() if event == "schedule" else github_sha
+          assert re.fullmatch(r"[0-9a-f]{40}", target_sha), f"Invalid target SHA: {target_sha}"
+
+          tags = [
+              t for t in git("tag", "-l", "v[0-9]*.[0-9]*.[0-9]*").splitlines()
+              if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", t)
+          ]
+          def parse_ver(tag: str) -> tuple[int, int, int]:
+              parts = tag.lstrip("v").split(".")
+              return (int(parts[0]), int(parts[1]), int(parts[2]))
+
+          latest_tag = max(tags, key=parse_ver) if tags else ""
+          latest_tag_sha = git("rev-list", "-n", "1", latest_tag) if latest_tag else ""
+          latest_ver = parse_ver(latest_tag) if latest_tag else None
+
+          meson_build = git("show", f"{target_sha}:meson.build")
+          m = re.search(r"version:\s*'([0-9]+\.[0-9]+\.[0-9]+)'", meson_build)
+          assert m, "Could not parse project version from meson.build"
+          meson_ver = parse_ver(m.group(1))
+
+          def is_non_build_path(path: str) -> bool:
+              if path in ("README.md", "ARCHITECTURE.md", "AUTHORS", "LICENSE", ".trivyignore.yaml"):
+                  return True
+              if path.startswith("docs/") or path.startswith("android/"):
+                  return True
+              if path.startswith(".github/") and path not in (
+                  ".github/workflows/planlet.yml",
+                  ".github/release.sh",
+              ):
+                  return True
+              return False
+
+          is_already_released = bool(latest_tag) and (
+              subprocess.run(
+                  ["git", "merge-base", "--is-ancestor", target_sha, latest_tag]
+              ).returncode == 0
+          )
+          if not latest_tag:
+              has_build_changes = True
+          elif is_already_released:
+              has_build_changes = False
+          else:
+              changed_files = [
+                  p for p in git("diff", "--name-only", f"{latest_tag}..{target_sha}").splitlines()
+                  if p
+              ]
+              has_build_changes = any(not is_non_build_path(p) for p in changed_files)
+
+          parents = git("rev-list", "--parents", "-n", "1", target_sha).split()
+          head_meta = git("log", "-1", "--format=%an%n%ae%n%s", target_sha).lower()
+          is_dependabot_commit = (
+              actor == "dependabot[bot]"
+              or "dependabot[bot]" in head_meta
+              or (len(parents) == 2 and "dependabot" in head_meta)
+          )
+
+          should_release = False
+          release_mode = "none"
+          if event == "schedule":
+              should_release = has_build_changes
+              release_mode = "weekly" if should_release else "none"
+          elif event == "workflow_dispatch" and dispatch_release and ref == "refs/heads/main":
+              should_release = has_build_changes
+              release_mode = "manual" if should_release else "none"
+          elif event == "push" and ref == "refs/heads/main":
+              if not is_dependabot_commit and has_build_changes:
+                  should_release = True
+                  release_mode = "manual"
+
+          if should_release:
+              if latest_ver is not None and target_sha == latest_tag_sha:
+                  release_ver = latest_ver
+              elif latest_ver is not None:
+                  next_patch = (latest_ver[0], latest_ver[1], latest_ver[2] + 1)
+                  release_ver = max(meson_ver, next_patch)
+              else:
+                  release_ver = meson_ver
+          else:
+              release_ver = meson_ver
+
+          version = ".".join(map(str, release_ver))
+          tag = f"v{version}"
+          channel = "stable" if should_release else "dev"
+          skip_build = (event == "schedule" and not should_release)
+
+          print(
+              f"event={event} ref={ref} target_sha={target_sha} latest_tag={latest_tag} "
+              f"has_build_changes={has_build_changes} is_dependabot={is_dependabot_commit} "
+              f"should_release={should_release} release_mode={release_mode} "
+              f"channel={channel} tag={tag} skip_build={skip_build}"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"target_sha={target_sha}\n")
+              fh.write(f"should_release={'true' if should_release else 'false'}\n")
+              fh.write(f"release_mode={release_mode}\n")
+              fh.write(f"skip_build={'true' if skip_build else 'false'}\n")
+              fh.write(f"channel={channel}\n")
+              fh.write(f"version={version}\n")
+              fh.write(f"tag={tag}\n")
+          PYTHON
+
   tests:
+    if: needs.prepare.outputs.skip_build != 'true'
+    needs: [prepare]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
           persist-credentials: false
+
+      - name: Inject release version
+        if: needs.prepare.outputs.should_release == 'true'
+        env:
+          TARGET_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import datetime as dt
+          import os
+          import re
+          from pathlib import Path
+
+          version = os.environ["TARGET_VERSION"]
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+          meson_path = Path("meson.build")
+          meson_text = meson_path.read_text(encoding="utf-8")
+          updated_meson, count = re.subn(
+              r"(version:\s*')[0-9]+\.[0-9]+\.[0-9]+(')",
+              lambda m: m.group(1) + version + m.group(2),
+              meson_text,
+              count=1,
+          )
+          assert count == 1, "Expected exactly one project version in meson.build"
+          meson_path.write_text(updated_meson, encoding="utf-8")
+
+          metainfo_path = Path("data/io.github.skyarse.Planlet.metainfo.xml.in.in")
+          metainfo = metainfo_path.read_text(encoding="utf-8")
+          if f'version="{version}"' not in metainfo:
+              today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+              entry = (
+                  f'  <releases>\n'
+                  f'    <release version="{version}" date="{today}" urgency="medium">\n'
+                  f'      <description translate="no">\n'
+                  f'        <p>Automated maintenance and dependency update release.</p>\n'
+                  f'      </description>\n'
+                  f'    </release>'
+              )
+              updated_meta, meta_count = re.subn(r"  <releases>", entry, metainfo, count=1)
+              assert meta_count == 1, "Expected <releases> block in metainfo"
+              metainfo_path.write_text(updated_meta, encoding="utf-8")
+          print(f"Prepared Planlet v{version}")
+          PYTHON
 
       - name: Build and run Rust and Meson unit tests
         run: |
@@ -71,17 +300,64 @@ jobs:
           meson test -C /tmp/build --suite core --suite cli --suite caldav --print-errorlogs
 
   packages:
+    if: needs.prepare.outputs.skip_build != 'true'
+    needs: [prepare]
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
           persist-credentials: false
+
+      - name: Inject release version
+        if: needs.prepare.outputs.should_release == 'true'
+        env:
+          TARGET_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import datetime as dt
+          import os
+          import re
+          from pathlib import Path
+
+          version = os.environ["TARGET_VERSION"]
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+          meson_path = Path("meson.build")
+          meson_text = meson_path.read_text(encoding="utf-8")
+          updated_meson, count = re.subn(
+              r"(version:\s*')[0-9]+\.[0-9]+\.[0-9]+(')",
+              lambda m: m.group(1) + version + m.group(2),
+              meson_text,
+              count=1,
+          )
+          assert count == 1, "Expected exactly one project version in meson.build"
+          meson_path.write_text(updated_meson, encoding="utf-8")
+
+          metainfo_path = Path("data/io.github.skyarse.Planlet.metainfo.xml.in.in")
+          metainfo = metainfo_path.read_text(encoding="utf-8")
+          if f'version="{version}"' not in metainfo:
+              today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+              entry = (
+                  f'  <releases>\n'
+                  f'    <release version="{version}" date="{today}" urgency="medium">\n'
+                  f'      <description translate="no">\n'
+                  f'        <p>Automated maintenance and dependency update release.</p>\n'
+                  f'      </description>\n'
+                  f'    </release>'
+              )
+              updated_meta, meta_count = re.subn(r"  <releases>", entry, metainfo, count=1)
+              assert meta_count == 1, "Expected <releases> block in metainfo"
+              metainfo_path.write_text(updated_meta, encoding="utf-8")
+          print(f"Prepared Planlet v{version}")
+          PYTHON
 
       - name: Build Flatpak, OSTree repo, and GNOME 50 AppImage
         shell: bash
         env:
           FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -92,11 +368,7 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak config --user --set extra-languages "ru"
 
-          channel=dev
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            channel=stable
-          fi
-
+          channel="${RELEASE_CHANNEL}"
           if [[ "$channel" == "stable" && -z "${FLATPAK_GPG_PRIVATE_KEY:-}" ]]; then
             echo "FLATPAK_GPG_PRIVATE_KEY secret is required for stable releases." >&2
             exit 1
@@ -256,7 +528,7 @@ jobs:
           grep -Fq "Filename: Planlet-x86_64.AppImage" "$work_root/out/Planlet-x86_64.AppImage.zsync"
           ls -lh "$work_root/out/"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: appimage-x86_64
           path: |
@@ -264,20 +536,21 @@ jobs:
             ${{ runner.temp }}/planlet-build/out/Planlet-x86_64.AppImage.zsync
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: flatpak-x86_64
           path: ${{ runner.temp }}/planlet-build/out/Planlet*.flatpak*
           if-no-files-found: error
 
       - name: Upload Flatpak OSTree Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: needs.prepare.outputs.should_release == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
           path: ${{ runner.temp }}/planlet-build/pages
 
   security:
-    needs: [packages]
+    if: needs.prepare.outputs.skip_build != 'true'
+    needs: [prepare, packages]
     permissions:
       contents: read
       security-events: write
@@ -289,13 +562,16 @@ jobs:
       sarif-category: planlet
 
   pages:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [tests, packages, security]
+    if: needs.prepare.outputs.should_release == 'true'
+    needs: [prepare, tests, packages, security]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       pages: write
       id-token: write
+    concurrency:
+      group: pages-main
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -305,24 +581,31 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [tests, packages, security, pages]
+    if: needs.prepare.outputs.should_release == 'true'
+    needs: [prepare, tests, packages, security, pages]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: write
+    concurrency:
+      group: release-main
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: appimage-x86_64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: flatpak-x86_64
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ needs.prepare.outputs.target_sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_MODE: ${{ needs.prepare.outputs.release_mode }}
         run: bash .github/release.sh

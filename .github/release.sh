@@ -1,32 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
-release_tag=$(git tag --points-at "$GITHUB_SHA" | awk -v re="$version_pattern" '$0 ~ re {print; exit}')
-if [[ -n "$release_tag" ]] && gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-  exit 0
-fi
+target_sha="${TARGET_SHA:-${GITHUB_SHA:?}}"
+release_tag="${RELEASE_TAG:?RELEASE_TAG is required}"
+release_mode="${RELEASE_MODE:-manual}"
 
-base_version=$(awk -F"'" '/version:/ {print $2; exit}' meson.build)
-if [[ -z "$base_version" ]]; then
-  base_version="4.20.0"
-fi
-IFS=. read -r base_major base_minor base_patch <<< "$base_version"
-base_patch=${base_patch:-0}
-
-if [[ -z "$release_tag" ]]; then
-  previous_series_tag=$(git tag --merged "$GITHUB_SHA" --sort=-version:refname \
-    | awk -v prefix="v${base_major}.${base_minor}." 'index($0, prefix) == 1 {print; exit}')
-  if [[ -n "$previous_series_tag" ]]; then
-    IFS=. read -r major minor patch <<< "${previous_series_tag#v}"
-    next_patch=$((patch + 1))
-    if (( base_patch > next_patch )); then
-      next_patch=$base_patch
-    fi
-    release_tag="v${major}.${minor}.${next_patch}"
-  else
-    release_tag="v${base_major}.${base_minor}.${base_patch}"
+if draft=$(gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null); then
+  if [[ "$draft" == "false" ]]; then
+    echo "Release ${release_tag} is already published."
+    exit 0
   fi
+  echo "A draft release already exists for ${release_tag}." >&2
+  exit 1
+fi
+
+tag_exists=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${release_tag}" |
+  jq -r --arg ref "refs/tags/${release_tag}" 'any(.[]; .ref == $ref)')
+tag_options=(--target "$target_sha")
+if [[ "$tag_exists" == "true" ]]; then
+  tagged_commit=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${release_tag}" --jq '.sha')
+  if [[ "$tagged_commit" != "$target_sha" ]]; then
+    echo "Tag ${release_tag} points to ${tagged_commit}, expected ${target_sha}." >&2
+    exit 1
+  fi
+  tag_options=(--verify-tag)
 fi
 
 ver="${release_tag#v}"
@@ -48,18 +45,14 @@ if [[ -f "$flatpakrepo_asset" ]]; then
 fi
 sha256sum "${release_assets[@]}" > SHA256SUMS
 
-cat > release-notes.md <<EOF
-## Planlet ${release_tag}
+notes_options=(--generate-notes)
+if [[ "$release_mode" == "manual" && -s docs/releases/next.md ]]; then
+  notes_options=(--notes-file docs/releases/next.md)
+fi
 
-Lightweight Linux task manager (fork of [Planify](https://github.com/alainm23/planify)).
-
-Built from commit \`${GITHUB_SHA}\`.
-
-SHA-256 checksums are in \`SHA256SUMS\`.
-EOF
-
-gh release create "$release_tag" "${release_assets[@]}" SHA256SUMS \
+gh release create "$release_tag" "${tag_options[@]}" \
   --repo "$GITHUB_REPOSITORY" \
-  --target "$GITHUB_SHA" \
+  --latest \
   --title "Planlet ${release_tag}" \
-  --notes-file release-notes.md
+  "${notes_options[@]}" \
+  "${release_assets[@]}" SHA256SUMS
