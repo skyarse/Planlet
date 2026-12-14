@@ -1,7 +1,7 @@
 project(
   'io.github.skyarse.Planlet',
   'vala', 'c', 'rust',
-  version: '4.20.23',
+  version: '5.0.0',
   meson_version: '>= 1.3.0'
 )
 
