@@ -78,4 +78,21 @@ class DavAuthAndXmlTest {
     fun rejectsInsecureHttpUrl() {
         CalDavClient.validateHttpsUrl("http://insecure.example.com/dav.php/")
     }
+
+    @Test
+    fun parsesXmlWhenPlatformFactoryRejectsSetXIncludeAware() {
+        val delegate = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        val androidLikeFactory = object : javax.xml.parsers.DocumentBuilderFactory() {
+            override fun setXIncludeAware(state: Boolean) {
+                throw UnsupportedOperationException("This parser does not support specification \"Unknown\" version \"0.0\"")
+            }
+            override fun newDocumentBuilder() = delegate.newDocumentBuilder()
+            override fun setAttribute(name: String?, value: Any?) = delegate.setAttribute(name, value)
+            override fun getAttribute(name: String?): Any = delegate.getAttribute(name)
+            override fun setFeature(name: String?, value: Boolean) = delegate.setFeature(name, value)
+            override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+        }
+        val doc = DavXml.parseDocumentWithFactory("<d:multistatus xmlns:d=\"DAV:\"/>", androidLikeFactory)
+        assertNotNull(doc.documentElement)
+    }
 }

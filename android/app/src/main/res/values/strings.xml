@@ -79,7 +79,8 @@
 
     <!-- CalDAV Setup -->
     <string name="caldav_title">Connect CalDAV account</string>
-    <string name="caldav_server_hint">Server URL (e.g. https://baikal.example.com/dav.php/)</string>
+    <string name="caldav_server_label">Server URL</string>
+    <string name="caldav_server_placeholder">https://baikal.example.com/dav.php/</string>
     <string name="caldav_user_hint">Username</string>
     <string name="caldav_password_hint">Password</string>
     <string name="caldav_connecting">Connecting and syncing…</string>

@@ -160,17 +160,28 @@ object DavXml {
         else -> -1
     }
 
-    private fun parseDocument(xml: String): Document {
+    private fun parseDocument(xml: String): Document =
+        parseDocumentWithFactory(xml, DocumentBuilderFactory.newInstance())
+
+    internal fun parseDocumentWithFactory(xml: String, factory: DocumentBuilderFactory): Document {
         if (xml.length > MAX_XML_CHARS) {
             throw IllegalArgumentException("CalDAV XML response exceeds size limit")
         }
         if (xml.uppercase(Locale.US).contains("<!DOCTYPE")) {
             throw SecurityException("Rejected XML containing DOCTYPE declaration")
         }
-        val factory = DocumentBuilderFactory.newInstance()
         factory.isNamespaceAware = true
-        factory.isXIncludeAware = false
-        factory.isExpandEntityReferences = false
+        try {
+            // Android's Harmony DOM factory throws UnsupportedOperationException("This parser does not support specification \"Unknown\" version \"0.0\"") here because it has no XInclude support.
+            factory.isXIncludeAware = false
+        } catch (_: UnsupportedOperationException) {
+            // Parser does not support XInclude at all.
+        }
+        try {
+            factory.isExpandEntityReferences = false
+        } catch (_: UnsupportedOperationException) {
+            // Ignore if unsupported by platform parser.
+        }
         trySetFeature(factory, "http://apache.org/xml/features/disallow-doctype-decl", true)
         trySetFeature(factory, "http://xml.org/sax/features/external-general-entities", false)
         trySetFeature(factory, "http://xml.org/sax/features/external-parameter-entities", false)
