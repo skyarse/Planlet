@@ -516,6 +516,7 @@ void test_labels_unique_per_source_and_get_item_by_id () {
 }
 
 void test_recurrence_from_completion_and_reset () {
+    Util.get_default ().create_local_source ();
     var store = Services.Store.instance ();
 
     var proj = new Objects.Project ();
