@@ -829,6 +829,48 @@ async void test_project_emoji_and_description_sync_async () throws GLib.Error {
     assert_cmpstr (proj.description, CompareOperator.EQ, "");
 }
 
+/* 12. WebDAV sync-collection 404 propstat must NOT delete live task */
+void test_propstat_404_preserves_live_task () {
+    var loop = new MainLoop ();
+    test_propstat_404_async.begin ((obj, res) => {
+        try {
+            test_propstat_404_async.end (res);
+        } catch (Error e) {
+            error ("propstat 404 test failed: %s", e.message);
+        }
+        loop.quit ();
+    });
+    loop.run ();
+}
+
+async void test_propstat_404_async () throws GLib.Error {
+    var existing = Services.Store.instance ().get_item ("race-1");
+    assert_nonnull (existing);
+
+    string updated_ics =
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:race-1\r\n" +
+        "SUMMARY:Survived 404 propstat\r\nSTATUS:NEEDS-ACTION\r\n" +
+        "END:VTODO\r\nEND:VCALENDAR\r\n";
+    var builder = new Json.Builder ();
+    builder.begin_object ();
+    builder.set_member_name ("calendar"); builder.add_string_value ("tasks");
+    builder.set_member_name ("filename"); builder.add_string_value ("race-1.ics");
+    builder.set_member_name ("ics"); builder.add_string_value (updated_ics);
+    builder.end_object ();
+    var gen = new Json.Generator ();
+    gen.set_root (builder.get_root ());
+    yield control_post ("remote-edit", gen.to_data (null));
+
+    yield control_post ("set-mode", """{"propstat_404_missing_prop": true}""");
+    var client = Services.CalDAV.Core.get_default ().get_client (active_source);
+    yield client.sync_tasklist (tasks_project, new GLib.Cancellable ());
+    yield control_post ("set-mode", """{"propstat_404_missing_prop": false}""");
+
+    var survived = Services.Store.instance ().get_item ("race-1");
+    assert_nonnull (survived);
+    assert_cmpstr (survived.content, CompareOperator.EQ, "Survived 404 propstat");
+}
+
 int main (string[] args) {
     Test.init (ref args);
 
@@ -851,6 +893,7 @@ int main (string[] args) {
     Test.add_func ("/caldav/offline_queue_and_3way_merge", test_offline_queue_and_3way_merge);
     Test.add_func ("/caldav/subtask_cache_invalidation", test_subtask_cache_invalidation);
     Test.add_func ("/caldav/project_emoji_and_description_sync", test_project_emoji_and_description_sync);
+    Test.add_func ("/caldav/propstat_404_preserves_live_task", test_propstat_404_preserves_live_task);
 
     return Test.run ();
 }

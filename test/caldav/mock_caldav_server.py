@@ -33,6 +33,7 @@ class CalDAVState:
             "move_405": False,
             "weak_etags": False,
             "redirect_307": False,
+            "propstat_404_missing_prop": False,
             "force_403_files": [],
         }
         self.stats = {
@@ -487,13 +488,24 @@ def make_handler(expected_user: str, expected_pass: str):
                         it = cal["items"][fn]
                         if it["seq"] > since_seq:
                             wire = f"W/{it['etag']}" if STATE.modes["weak_etags"] else it["etag"]
-                            responses.append(
-                                f"<d:response><d:href>/dav/calendars/testuser/{slug}/{fn}</d:href>"
-                                "<d:propstat><d:prop>"
-                                f"<d:getetag>{escape(wire)}</d:getetag>"
-                                "<d:getcontenttype>text/calendar; component=vtodo</d:getcontenttype>"
-                                "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
-                            )
+                            if STATE.modes["propstat_404_missing_prop"]:
+                                # RFC 4918/6578: 404 inside <propstat> means one property is absent on a live resource.
+                                responses.append(
+                                    f"<d:response><d:href>/dav/calendars/testuser/{slug}/{fn}</d:href>"
+                                    "<d:propstat><d:prop><d:getcontenttype/></d:prop>"
+                                    "<d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"
+                                    "<d:propstat><d:prop>"
+                                    f"<d:getetag>{escape(wire)}</d:getetag>"
+                                    "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                                )
+                            else:
+                                responses.append(
+                                    f"<d:response><d:href>/dav/calendars/testuser/{slug}/{fn}</d:href>"
+                                    "<d:propstat><d:prop>"
+                                    f"<d:getetag>{escape(wire)}</d:getetag>"
+                                    "<d:getcontenttype>text/calendar; component=vtodo</d:getcontenttype>"
+                                    "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                                )
                     for fn, del_seq in cal["deleted"].items():
                         if del_seq > since_seq:
                             responses.append(
