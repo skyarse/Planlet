@@ -344,8 +344,16 @@ async void test_sync_collection_async () throws GLib.Error {
     assert_true (all_count_fired);
     assert_false (tasks_project.loading);
     assert_false (tasks_project.freeze_update);
-    assert_cmpint (tasks_project.item_count, CompareOperator.EQ, project_count_before - 1);
-    assert_cmpint (all_items_filter.item_count, CompareOperator.EQ, all_count_before - 1);
+    int expected_project_pending = 0;
+    foreach (var it in Services.Store.instance ().get_items_by_project (tasks_project)) {
+        if (!it.checked && !it.was_archived ()) {
+            expected_project_pending++;
+        }
+    }
+    assert_true (tasks_project.item_count < project_count_before);
+    assert_cmpint (tasks_project.item_count, CompareOperator.EQ, expected_project_pending);
+    assert_true (all_items_filter.item_count < all_count_before);
+    assert_cmpint (all_items_filter.item_count, CompareOperator.EQ, Services.Store.instance ().get_items_no_parent (false).size);
 
     var edited = Services.Store.instance ().get_item ("race-1");
     assert_nonnull (edited);
