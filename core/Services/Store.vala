@@ -66,6 +66,7 @@ public class Services.Store : GLib.Object {
     private Gee.HashMap<string, Objects.Project> _projects_by_id = new Gee.HashMap<string, Objects.Project> ();
     private Gee.HashMap<string, Objects.Section> _sections_by_id = new Gee.HashMap<string, Objects.Section> ();
     private Gee.HashMap<string, Objects.Item> _items_by_id = new Gee.HashMap<string, Objects.Item> ();
+    private Gee.HashMap<string, Objects.Item> _items_by_ical_url = new Gee.HashMap<string, Objects.Item> ();
     private Gee.HashMap<string, Objects.Label> _labels_by_id = new Gee.HashMap<string, Objects.Label> ();
 
     Gee.ArrayList<Objects.Source> _sources = null;
@@ -113,8 +114,10 @@ public class Services.Store : GLib.Object {
             if (_items == null) {
                 _items = Services.Database.get_default ().get_items_collection ();
                 _items_by_id.clear ();
+                _items_by_ical_url.clear ();
                 foreach (var item in _items) {
                     _items_by_id[item.id] = item;
+                    index_item_ical_url (item);
                 }
             }
             return _items;
@@ -406,6 +409,7 @@ public class Services.Store : GLib.Object {
             item.deleted ();
             _items.remove (item);
             _items_by_id.unset (item.id);
+            unindex_item_ical_url (item);
             item_deleted (item);
         }
         
@@ -730,6 +734,7 @@ public class Services.Store : GLib.Object {
             clear_project_cache (item.project_id);
             list.add (item);
             _items_by_id[item.id] = item;
+            index_item_ical_url (item);
 
             if (item.parent_id != "" && item.parent != null) {
                 item.parent.invalidate_subitems ();
@@ -809,6 +814,7 @@ public class Services.Store : GLib.Object {
                 item.parent.invalidate_subitems ();
             }
 
+            index_item_ical_url (item);
             item.updated (update_id);
             item_updated (item, update_id);
         }
@@ -841,6 +847,7 @@ public class Services.Store : GLib.Object {
             item.deleted ();
             _items.remove (item);
             _items_by_id.unset (item.id);
+            unindex_item_ical_url (item);
             item_deleted (item);
 
             if (item.project != null) {
@@ -1004,20 +1011,51 @@ public class Services.Store : GLib.Object {
         }
     }
 
+    private void index_item_ical_url (Objects.Item item) {
+        if (item.ical_url != "") {
+            string canon = Services.CalDAV.WebDAVClient.canonicalize_url (item.ical_url);
+            if (canon != "") {
+                _items_by_ical_url[canon] = item;
+            }
+        }
+    }
+
+    private void unindex_item_ical_url (Objects.Item item) {
+        if (item.ical_url != "") {
+            string canon = Services.CalDAV.WebDAVClient.canonicalize_url (item.ical_url);
+            if (_items_by_ical_url.has_key (canon) && _items_by_ical_url[canon] == item) {
+                _items_by_ical_url.unset (canon);
+            }
+        }
+    }
+
     public Objects.Item get_item_by_ical_url (string ical_url) {
-        Objects.Item ? return_value = null;
         string target = Services.CalDAV.WebDAVClient.canonicalize_url (ical_url);
+        if (target == "") {
+            return null;
+        }
+
         lock (_items) {
-            foreach (var item in items) {
+            var loaded = items;
+            if (_items_by_ical_url.has_key (target)) {
+                var cached = _items_by_ical_url[target];
+                if (cached != null && Services.CalDAV.WebDAVClient.canonicalize_url (cached.ical_url) == target) {
+                    return cached;
+                }
+                _items_by_ical_url.unset (target);
+            }
+
+            foreach (var item in loaded) {
                 if (item.source != null && item.source.source_type == SourceType.CALDAV) {
-                    if (Services.CalDAV.WebDAVClient.canonicalize_url (item.ical_url) == target) {
-                        return_value = item;
-                        break;
+                    string canon = Services.CalDAV.WebDAVClient.canonicalize_url (item.ical_url);
+                    if (canon == target) {
+                        _items_by_ical_url[canon] = item;
+                        return item;
                     }
                 }
             }
 
-            return return_value;
+            return null;
         }
     }
 
@@ -1602,6 +1640,7 @@ public class Services.Store : GLib.Object {
         _projects_by_id.clear ();
         _sections_by_id.clear ();
         _items_by_id.clear ();
+        _items_by_ical_url.clear ();
         _labels_by_id.clear ();
         Util.trim_memory ();
     }

@@ -55,6 +55,43 @@ public class Widgets.MarkdownEditor : Adw.Bin {
     private Gtk.GestureClick gesture_click;
     private bool updating_programmatically = false;
     private Gee.HashMap<ulong, GLib.Object> signal_map = new Gee.HashMap<ulong, GLib.Object> ();
+
+    private static GLib.Regex? re_ordered_line = null;
+    private static GLib.Regex? re_bold_italic = null;
+    private static GLib.Regex? re_bold = null;
+    private static GLib.Regex? re_italic = null;
+    private static GLib.Regex? re_strikethrough = null;
+    private static GLib.Regex? re_h1 = null;
+    private static GLib.Regex? re_h2 = null;
+    private static GLib.Regex? re_fenced_code = null;
+    private static GLib.Regex? re_inline_code = null;
+    private static GLib.Regex? re_link = null;
+    private static GLib.Regex? re_unordered_list = null;
+    private static GLib.Regex? re_ordered_list = null;
+    private static GLib.Regex? re_plain_http_url = null;
+    private static GLib.Regex? re_plain_scheme_url = null;
+    private static GLib.Regex? re_asterisks = null;
+
+    private static void ensure_regexes () throws GLib.RegexError {
+        if (re_bold_italic != null) {
+            return;
+        }
+        re_ordered_line = new GLib.Regex ("^(\\d+)\\. (.*)$");
+        re_bold_italic = new GLib.Regex ("\\*\\*\\*([^*]+)\\*\\*\\*");
+        re_bold = new GLib.Regex ("(?<!\\*)\\*\\*([^*]+)\\*\\*(?!\\*)");
+        re_italic = new GLib.Regex ("(?<!\\*)\\*([^*]+)\\*(?!\\*)");
+        re_strikethrough = new GLib.Regex ("~~([^~]+)~~");
+        re_h1 = new GLib.Regex ("^# (.+)$", GLib.RegexCompileFlags.MULTILINE);
+        re_h2 = new GLib.Regex ("^## (.+)$", GLib.RegexCompileFlags.MULTILINE);
+        re_fenced_code = new GLib.Regex ("```([\\s\\S]*?)```", GLib.RegexCompileFlags.MULTILINE);
+        re_inline_code = new GLib.Regex ("(?<!`)(`{1})(?!`)([^`\\n]+?)(?<!`)\\1(?!`)");
+        re_link = new GLib.Regex ("\\[([^\\]]+)\\]\\(([^\\)]+)\\)");
+        re_unordered_list = new GLib.Regex ("^- (?!\\[[ x]\\])(.*)$", GLib.RegexCompileFlags.MULTILINE);
+        re_ordered_list = new GLib.Regex ("^(\\d+)\\. (.*)$", GLib.RegexCompileFlags.MULTILINE);
+        re_plain_http_url = new GLib.Regex ("(?<!\\[)(?<!\\()\\bhttps?://[^\\s)]+", GLib.RegexCompileFlags.CASELESS);
+        re_plain_scheme_url = new GLib.Regex ("\\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s)]+");
+        re_asterisks = new GLib.Regex ("\\*+");
+    }
 #if WITH_LIBSPELLING
     private Spelling.TextBufferAdapter? spelling_adapter = null;
     private uint spelling_idle_id = 0;
@@ -815,7 +852,8 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         }
         
         try {
-            var regex = new GLib.Regex ("^(\\d+)\\. (.*)$");
+            ensure_regexes ();
+            var regex = re_ordered_line;
             GLib.MatchInfo match_info;
             
             if (regex.match (line_text, 0, out match_info)) {
@@ -905,7 +943,8 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         }
         
         try {
-            var bold_italic_regex = new GLib.Regex ("\\*\\*\\*([^*]+)\\*\\*\\*");
+            ensure_regexes ();
+            var bold_italic_regex = re_bold_italic;
             GLib.MatchInfo match_info;
             
             if (bold_italic_regex.match (text, 0, out match_info)) {
@@ -938,7 +977,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var bold_regex = new GLib.Regex ("(?<!\\*)\\*\\*([^*]+)\\*\\*(?!\\*)");
+            var bold_regex = re_bold;
             
             if (bold_regex.match (text, 0, out match_info)) {
                 do {
@@ -969,7 +1008,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var italic_regex = new GLib.Regex ("(?<!\\*)\\*([^*]+)\\*(?!\\*)");
+            var italic_regex = re_italic;
             
             if (italic_regex.match (text, 0, out match_info)) {
                 do {
@@ -1000,7 +1039,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var strikethrough_regex = new GLib.Regex ("~~([^~]+)~~");
+            var strikethrough_regex = re_strikethrough;
             
             if (strikethrough_regex.match (text, 0, out match_info)) {
                 do {
@@ -1031,7 +1070,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var h1_regex = new GLib.Regex ("^# (.+)$", GLib.RegexCompileFlags.MULTILINE);
+            var h1_regex = re_h1;
             
             if (h1_regex.match (text, 0, out match_info)) {
                 do {
@@ -1056,7 +1095,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var h2_regex = new GLib.Regex ("^## (.+)$", GLib.RegexCompileFlags.MULTILINE);
+            var h2_regex = re_h2;
             
             if (h2_regex.match (text, 0, out match_info)) {
                 do {
@@ -1082,7 +1121,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
             }
             
             // Fenced code blocks (``` ... ```) — apply code_tag only, no invisible_tag
-            var fenced_code_regex = new GLib.Regex ("```([\\s\\S]*?)```", GLib.RegexCompileFlags.MULTILINE);
+            var fenced_code_regex = re_fenced_code;
 
             if (fenced_code_regex.match (text, 0, out match_info)) {
                 do {
@@ -1101,7 +1140,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
             }
 
             // Inline code (`...`) — exclude triple backticks
-            var code_regex = new GLib.Regex ("(?<!`)(`{1})(?!`)([^`\\n]+?)(?<!`)\\1(?!`)");
+            var code_regex = re_inline_code;
 
             if (code_regex.match (text, 0, out match_info)) {
                 do {
@@ -1135,7 +1174,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var link_regex = new GLib.Regex ("\\[([^\\]]+)\\]\\(([^\\)]+)\\)");
+            var link_regex = re_link;
             
             if (link_regex.match (text, 0, out match_info)) {
                 do {
@@ -1172,7 +1211,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var unordered_list_regex = new GLib.Regex ("^- (?!\\[[ x]\\])(.*)$", GLib.RegexCompileFlags.MULTILINE);
+            var unordered_list_regex = re_unordered_list;
             
             if (unordered_list_regex.match (text, 0, out match_info)) {
                 do {
@@ -1205,7 +1244,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var ordered_list_regex = new GLib.Regex ("^(\\d+)\\. (.*)$", GLib.RegexCompileFlags.MULTILINE);
+            var ordered_list_regex = re_ordered_list;
             
             if (ordered_list_regex.match (text, 0, out match_info)) {
                 do {
@@ -1224,7 +1263,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var plain_url_regex = new GLib.Regex ("(?<!\\[)(?<!\\()\\bhttps?://[^\\s)]+", GLib.RegexCompileFlags.CASELESS);
+            var plain_url_regex = re_plain_http_url;
             
             if (plain_url_regex.match (text, 0, out match_info)) {
                 do {
@@ -1389,8 +1428,8 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         var text = buffer.get_text (start, end, true);
         
         try {
-            var regex = new GLib.Regex ("\\*+");
-            return regex.replace (text, -1, 0, "");
+            ensure_regexes ();
+            return re_asterisks.replace (text, -1, 0, "");
         } catch (GLib.RegexError e) {
             return text;
         }
@@ -1548,7 +1587,8 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         var cursor_offset = iter.get_offset ();
         
         try {
-            var regex = new GLib.Regex ("\\[([^\\]]+)\\]\\(([^\\)]+)\\)");
+            ensure_regexes ();
+            var regex = re_link;
             GLib.MatchInfo match_info;
             
             if (regex.match (text, 0, out match_info)) {
@@ -1565,7 +1605,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var plain_url_regex = new GLib.Regex ("\\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s)]+");
+            var plain_url_regex = re_plain_scheme_url;
             
             if (plain_url_regex.match (text, 0, out match_info)) {
                 do {
@@ -1595,7 +1635,8 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         var cursor_offset = iter.get_offset ();
         
         try {
-            var regex = new GLib.Regex ("\\[([^\\]]+)\\]\\(([^\\)]+)\\)");
+            ensure_regexes ();
+            var regex = re_link;
             GLib.MatchInfo match_info;
             
             if (regex.match (text, 0, out match_info)) {
