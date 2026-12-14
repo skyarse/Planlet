@@ -257,6 +257,7 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
         }
         q.object_id = item.id;
         q.query = "caldav:create";
+        q.temp_id = Util.get_default ().generate_id ();
         q.source_id = item.project.source_id;
         q.args = build_args_json (
             item.content ?? "", "", "", "", item.project_id, "",
@@ -273,6 +274,7 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
         string kept_base = base_vtodo;
         string kept_etag = base_etag;
         string kept_url = item.ical_url;
+        string kept_dest_project_id = "";
         string target_query = is_complete ? "caldav:complete" : "caldav:update";
 
         if (existing != null) {
@@ -293,7 +295,14 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
                 if (prev.has_member ("ical_url") && prev.get_string_member ("ical_url") != "") {
                     kept_url = prev.get_string_member ("ical_url");
                 }
-                if (existing.query == "caldav:update") {
+                if (existing.query == "caldav:move") {
+                    target_query = "caldav:move";
+                    if (prev.has_member ("dest_project_id") && prev.get_string_member ("dest_project_id") != "") {
+                        kept_dest_project_id = prev.get_string_member ("dest_project_id");
+                    } else {
+                        kept_dest_project_id = item.project_id;
+                    }
+                } else if (existing.query == "caldav:update") {
                     target_query = "caldav:update";
                 }
             }
@@ -306,9 +315,10 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
         }
         q.object_id = item.id;
         q.query = target_query;
+        q.temp_id = Util.get_default ().generate_id ();
         q.source_id = item.project.source_id;
         q.args = build_args_json (
-            item.content ?? "", kept_base, kept_etag, kept_url, item.project_id, "",
+            item.content ?? "", kept_base, kept_etag, kept_url, item.project_id, kept_dest_project_id,
             new GLib.DateTime.now_utc ().to_unix ()
         );
         Services.Database.get_default ().insert_queue (q);
@@ -352,6 +362,7 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
         }
         q.object_id = item.id;
         q.query = "caldav:delete";
+        q.temp_id = Util.get_default ().generate_id ();
         q.source_id = item.project.source_id;
         q.args = build_args_json (
             item.content ?? "", kept_base, kept_etag, kept_url, item.project_id, "",
@@ -395,6 +406,7 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
         }
         q.object_id = item.id;
         q.query = "caldav:move";
+        q.temp_id = Util.get_default ().generate_id ();
         q.source_id = item.project.source_id;
         q.args = build_args_json (
             item.content ?? "", kept_base, kept_etag, kept_url, item.project_id, dest_project_id,
@@ -513,6 +525,9 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
                     string target_url = item.ical_url != "" ? item.ical_url : ical_url;
                     if (target_url == "") {
                         res = yield client.add_item (item, false);
+                        if (res.status) {
+                            Services.Store.instance ().update_item (item);
+                        }
                     } else {
                         res = yield client.put_vtodo_with_etag (target_url, item.to_vtodo (), base_etag);
                         if (res.status) {
@@ -557,12 +572,17 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
                     }
                     res = yield client.move_item (item, dest_proj);
                     if (res.status) {
+                        // Also push any local edits made while offline after queuing the move.
+                        var put_res = yield client.add_item (item, true);
+                        if (!put_res.status && is_network_error (put_res.error_code, put_res.error)) {
+                            res = put_res;
+                        }
                         Services.Store.instance ().update_item (item);
                     }
                 }
 
                 if (res.status) {
-                    Services.Database.get_default ().remove_queue (q.uuid);
+                    Services.Database.get_default ().remove_queue_if_revision (q.uuid, q.temp_id);
                 } else if (is_network_error (res.error_code, res.error)) {
                     mark_offline ();
                     all_ok = false;
