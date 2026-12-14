@@ -475,7 +475,7 @@ void test_zip_archive_rejects_overflow_offsets () {
 
     bool threw = false;
     try {
-        new Utils.ZipArchive.Reader (bad_zip);
+        new Utils.ZipArchive.Reader.from_file (bad_zip);
     } catch (Error e) {
         threw = true;
     }
