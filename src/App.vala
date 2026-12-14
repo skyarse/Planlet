@@ -132,7 +132,7 @@ public class Planify : Adw.Application {
             stdout.printf ("Are you sure you want to reset all? (y/n): ");
             string ? option = stdin.read_line ();
 
-            if (option.down () == "y" || option.down () == "yes") {
+            if (option != null && (option.down () == "y" || option.down () == "yes")) {
                 Services.Database.get_default ().clear_database ();
                 Services.Settings.get_default ().reset_settings ();
                 return;
@@ -272,8 +272,10 @@ public class Planify : Adw.Application {
     private void build_shortcuts () {
         var show_item = new SimpleAction ("show-item", VariantType.STRING);
         show_item.activate.connect ((parameter) => {
-            Planify.instance.main_window.view_item (parameter.get_string ());
             activate ();
+            if (Planify.instance.main_window != null) {
+                Planify.instance.main_window.view_item (parameter.get_string ());
+            }
         });
 
         var complete = new SimpleAction ("complete", VariantType.STRING);

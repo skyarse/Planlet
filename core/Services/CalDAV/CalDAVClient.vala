@@ -399,7 +399,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                     }
 
                     vtodo_content = temp_vtodo.substring (content_start, content_length).strip ();
-                    Services.LogService.get_default ().debug ("CalDAV", "Extracted vtodo_content from CDATA: %s".printf (vtodo_content));
+                    Services.LogService.get_default ().debug ("CalDAV", "Extracted vtodo_content from CDATA (%d bytes)".printf (vtodo_content.length));
                 }
 
 
@@ -539,11 +539,16 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 project.update_local ();
             }
 
+            project.freeze_update = false;
             project.count_update ();
             Services.Store.instance ().update_project (project);
         } finally {
             project.loading = false;
-            project.freeze_update = false;
+            if (project.freeze_update) {
+                project.freeze_update = false;
+                project.count_update ();
+                Services.Store.instance ().update_project (project);
+            }
             project.sync_finished ();
         }
     }

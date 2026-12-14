@@ -121,6 +121,35 @@ public class Services.CalDAV.WebDAVClient : GLib.Object {
         return result.body;
     }
 
+    private static int effective_port (GLib.Uri uri) {
+        int port = uri.get_port ();
+        if (port > 0) {
+            return port;
+        }
+        return uri.get_scheme ().down () == "https" ? 443 : 80;
+    }
+
+    private static bool is_same_auth_origin (string from_url, string to_url) {
+        try {
+            var a = GLib.Uri.parse (from_url, GLib.UriFlags.NONE);
+            var b = GLib.Uri.parse (to_url, GLib.UriFlags.NONE);
+            string? host_a = a.get_host ();
+            string? host_b = b.get_host ();
+            if (host_a == null || host_b == null || host_a.down () != host_b.down ()) {
+                return false;
+            }
+            int port_a = effective_port (a);
+            int port_b = effective_port (b);
+            if (port_a == port_b) {
+                return true;
+            }
+            // Allow standard http:80 -> https:443 upgrade on the same host.
+            return a.get_scheme ().down () == "http" && b.get_scheme ().down () == "https" && port_a == 80 && port_b == 443;
+        } catch (Error e) {
+            return false;
+        }
+    }
+
     protected async WebDAVResult send_request_ex (string method, string url, string content_type, string? body, string? depth, GLib.Cancellable? cancellable, Soup.Status[] expected_statuses, HashTable<string,string>? extra_headers = null) throws GLib.Error {
         var abs_url = get_absolute_url (url);
         if (abs_url == null)
@@ -216,6 +245,9 @@ public class Services.CalDAV.WebDAVClient : GLib.Object {
                         var new_scheme = GLib.Uri.parse_scheme (next_url);
                         if (old_scheme == "https" && new_scheme == "http" && next_url.has_prefix ("http://")) {
                             next_url = "https" + next_url.substring (4);
+                        }
+                        if (!is_same_auth_origin (abs_url, next_url)) {
+                            throw new GLib.IOError.FAILED ("Refusing cross-origin redirect to protect credentials");
                         }
                         abs_url = next_url;
                         continue;

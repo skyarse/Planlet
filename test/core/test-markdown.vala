@@ -39,5 +39,19 @@ void main (string[] args) {
         }
     });
 
+    Test.add_func ("/markdown/unsafe-uri-schemes", () => {
+        var processor = MarkdownProcessor.get_default ();
+        assert (MarkdownProcessor.is_safe_link_uri ("https://example.org/a"));
+        assert (MarkdownProcessor.is_safe_link_uri ("http://example.org"));
+        assert (MarkdownProcessor.is_safe_link_uri ("mailto:user@example.org"));
+        assert (!MarkdownProcessor.is_safe_link_uri ("file:///etc/passwd"));
+        assert (!MarkdownProcessor.is_safe_link_uri ("smb://host/share"));
+        assert (!MarkdownProcessor.is_safe_link_uri ("javascript:alert(1)"));
+
+        assert (processor.markup_string ("[secret](file:///etc/passwd)") == "[secret](file:///etc/passwd)");
+        assert (processor.markup_string ("[share](smb://host/share)") == "[share](smb://host/share)");
+        assert (processor.markup_string ("[ok](https://example.org)") == "<a href=\"https://example.org\">ok</a>");
+    });
+
     Test.run ();
 }

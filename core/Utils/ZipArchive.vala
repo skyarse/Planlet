@@ -163,16 +163,31 @@ namespace Utils {
             return mem.steal_as_bytes ();
         }
 
-        internal static GLib.Bytes inflate_raw (uint8[] input) throws Error {
-            var mem = new GLib.MemoryOutputStream.resizable ();
+        internal const int64 MAX_UNCOMPRESSED_ENTRY_SIZE = 256 * 1024 * 1024;
+
+        internal static GLib.Bytes inflate_raw (uint8[] input, int64 max_size = MAX_UNCOMPRESSED_ENTRY_SIZE) throws Error {
+            var mem_in = new GLib.MemoryInputStream.from_bytes (new GLib.Bytes (input));
             var decompressor = new GLib.ZlibDecompressor (GLib.ZlibCompressorFormat.RAW);
-            var conv = new GLib.ConverterOutputStream (mem, decompressor);
-            size_t written = 0;
-            if (input.length > 0) {
-                conv.write_all (input, out written, null);
+            var conv = new GLib.ConverterInputStream (mem_in, decompressor);
+            var mem_out = new GLib.MemoryOutputStream.resizable ();
+            uint8[] chunk = new uint8[65536];
+            int64 total = 0;
+            while (true) {
+                ssize_t n = conv.read (chunk, null);
+                if (n <= 0) {
+                    break;
+                }
+                total += (int64) n;
+                if (total > max_size) {
+                    conv.close (null);
+                    throw new ZipError.INVALID_ARCHIVE ("Decompressed entry exceeds size limit");
+                }
+                size_t written = 0;
+                mem_out.write_all (chunk[0:n], out written, null);
             }
             conv.close (null);
-            return mem.steal_as_bytes ();
+            mem_out.close (null);
+            return mem_out.steal_as_bytes ();
         }
 
         public class Writer : GLib.Object {
@@ -349,37 +364,39 @@ namespace Utils {
                 uint16 total_entries = ZipArchive.read_u16 (raw_data, eocd_pos + 10);
                 uint32 cd_size = ZipArchive.read_u32 (raw_data, eocd_pos + 12);
                 uint32 cd_offset = ZipArchive.read_u32 (raw_data, eocd_pos + 16);
+                int64 raw_len = (int64) raw_data.length;
 
-                if (cd_offset + cd_size > raw_data.length) {
+                if ((int64) cd_offset < 0 || (int64) cd_size < 0 || (int64) cd_offset + (int64) cd_size > raw_len) {
                     throw new ZipError.INVALID_ARCHIVE ("Central directory exceeds archive bounds");
                 }
 
-                int cursor = (int) cd_offset;
+                int64 cursor = (int64) cd_offset;
                 for (int i = 0; i < total_entries; i++) {
-                    if (cursor + 46 > raw_data.length) {
+                    if (cursor < 0 || cursor + 46 > raw_len) {
                         throw new ZipError.INVALID_ARCHIVE ("Truncated central directory entry");
                     }
-                    if (ZipArchive.read_u32 (raw_data, cursor) != SIG_CDH) {
+                    if (ZipArchive.read_u32 (raw_data, (int) cursor) != SIG_CDH) {
                         throw new ZipError.INVALID_ARCHIVE ("Invalid central directory header signature");
                     }
 
-                    uint16 method = ZipArchive.read_u16 (raw_data, cursor + 10);
-                    uint32 crc = ZipArchive.read_u32 (raw_data, cursor + 16);
-                    uint32 comp_size = ZipArchive.read_u32 (raw_data, cursor + 20);
-                    uint32 uncomp_size = ZipArchive.read_u32 (raw_data, cursor + 24);
-                    uint16 name_len = ZipArchive.read_u16 (raw_data, cursor + 28);
-                    uint16 extra_len = ZipArchive.read_u16 (raw_data, cursor + 30);
-                    uint16 comment_len = ZipArchive.read_u16 (raw_data, cursor + 32);
-                    uint32 local_off = ZipArchive.read_u32 (raw_data, cursor + 42);
+                    uint16 method = ZipArchive.read_u16 (raw_data, (int) cursor + 10);
+                    uint32 crc = ZipArchive.read_u32 (raw_data, (int) cursor + 16);
+                    uint32 comp_size = ZipArchive.read_u32 (raw_data, (int) cursor + 20);
+                    uint32 uncomp_size = ZipArchive.read_u32 (raw_data, (int) cursor + 24);
+                    uint16 name_len = ZipArchive.read_u16 (raw_data, (int) cursor + 28);
+                    uint16 extra_len = ZipArchive.read_u16 (raw_data, (int) cursor + 30);
+                    uint16 comment_len = ZipArchive.read_u16 (raw_data, (int) cursor + 32);
+                    uint32 local_off = ZipArchive.read_u32 (raw_data, (int) cursor + 42);
 
-                    int name_start = cursor + 46;
-                    if (name_start + name_len + extra_len + comment_len > raw_data.length) {
+                    int64 name_start = cursor + 46;
+                    int64 next_cursor = name_start + (int64) name_len + (int64) extra_len + (int64) comment_len;
+                    if (next_cursor < name_start || next_cursor > raw_len) {
                         throw new ZipError.INVALID_ARCHIVE ("Central directory entry extends past EOF");
                     }
 
                     uint8[] name_buf = new uint8[name_len + 1];
                     for (int b = 0; b < name_len; b++) {
-                        name_buf[b] = raw_data[name_start + b];
+                        name_buf[b] = raw_data[(int) name_start + b];
                     }
                     name_buf[name_len] = 0;
                     string name = (string) name_buf;
@@ -395,7 +412,7 @@ namespace Utils {
                         entries[name] = info;
                     }
 
-                    cursor = name_start + name_len + extra_len + comment_len;
+                    cursor = next_cursor;
                 }
             }
 
@@ -417,26 +434,31 @@ namespace Utils {
                 }
 
                 var info = entries[name];
-                int lfh = (int) info.local_header_offset;
-                if (lfh + 30 > raw_data.length || ZipArchive.read_u32 (raw_data, lfh) != SIG_LFH) {
+                int64 raw_len = (int64) raw_data.length;
+                int64 lfh = (int64) info.local_header_offset;
+                if (lfh < 0 || lfh + 30 > raw_len || ZipArchive.read_u32 (raw_data, (int) lfh) != SIG_LFH) {
                     throw new ZipError.INVALID_ARCHIVE ("Invalid local file header for entry: %s", name);
                 }
 
-                uint16 name_len = ZipArchive.read_u16 (raw_data, lfh + 26);
-                uint16 extra_len = ZipArchive.read_u16 (raw_data, lfh + 28);
-                int data_start = lfh + 30 + name_len + extra_len;
-                int data_end = data_start + (int) info.compressed_size;
-                if (data_start < 0 || data_end > raw_data.length) {
+                uint16 name_len = ZipArchive.read_u16 (raw_data, (int) lfh + 26);
+                uint16 extra_len = ZipArchive.read_u16 (raw_data, (int) lfh + 28);
+                int64 data_start = lfh + 30 + (int64) name_len + (int64) extra_len;
+                int64 data_end = data_start + (int64) info.compressed_size;
+                if (data_start < 0 || data_end < data_start || data_end > raw_len) {
                     throw new ZipError.INVALID_ARCHIVE ("Entry payload exceeds archive bounds: %s", name);
                 }
+                if ((int64) info.uncompressed_size > MAX_UNCOMPRESSED_ENTRY_SIZE) {
+                    throw new ZipError.INVALID_ARCHIVE ("Entry exceeds maximum allowed size: %s", name);
+                }
 
-                uint8[] slice = raw_data[data_start:data_end];
+                uint8[] slice = raw_data[(int) data_start:(int) data_end];
                 GLib.Bytes result;
 
                 if (info.method == METHOD_STORE) {
                     result = new GLib.Bytes (slice);
                 } else if (info.method == METHOD_DEFLATE) {
-                    result = ZipArchive.inflate_raw (slice);
+                    int64 max_out = int64.min ((int64) info.uncompressed_size, MAX_UNCOMPRESSED_ENTRY_SIZE);
+                    result = ZipArchive.inflate_raw (slice, max_out);
                 } else {
                     throw new ZipError.UNSUPPORTED_METHOD ("Unsupported ZIP compression method %u for %s", info.method, name);
                 }
@@ -471,7 +493,7 @@ namespace Utils {
                 }
 
                 var file = GLib.File.new_for_path (dest_path);
-                var stream = file.replace (null, false, GLib.FileCreateFlags.NONE, null);
+                var stream = file.replace (null, false, GLib.FileCreateFlags.PRIVATE, null);
                 unowned uint8[] data = bytes.get_data ();
                 if (data.length > 0) {
                     size_t written = 0;

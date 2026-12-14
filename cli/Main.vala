@@ -228,8 +228,11 @@ namespace PlanifyCLI {
         // Notify main app via DBus
         bool dbus_notified = false;
         try {
-            DBusClient.get_default ().interface.update_item (item.id);
-            dbus_notified = true;
+            var dbus = DBusClient.get_default ().interface;
+            if (dbus != null) {
+                dbus.update_item (item.id);
+                dbus_notified = true;
+            }
         } catch (Error e) {
             // Not a critical error - main app might not be running
             debug ("DBus notification failed: %s", e.message);

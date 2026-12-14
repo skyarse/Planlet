@@ -195,8 +195,8 @@ public class Services.Database : GLib.Object {
         create_tables ();
         create_triggers ();
         patch_database ();
-        opened ();
         is_opened = true;
+        opened ();
     }
 
     private void create_tables () {
@@ -1838,7 +1838,7 @@ public class Services.Database : GLib.Object {
 
         sql = """
             UPDATE Items SET checked=$checked, completed_at=$completed_at
-            WHERE id=$id OR parent_id=$id;
+            WHERE id=$id;
         """;
 
         db.prepare_v2 (sql, sql.length, out stmt);

@@ -477,13 +477,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
             }
         }
         
-        while (search_end.forward_char ()) {
-            if (search_end.has_tag (invisible_tag)) {
-                continue;
-            } else {
-                search_end.backward_char ();
-                break;
-            }
+        while (search_end.has_tag (invisible_tag) && search_end.forward_char ()) {
         }
         
         var text = buffer.get_text (start, end, false);
@@ -534,13 +528,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
             }
         }
         
-        while (search_end.forward_char ()) {
-            if (search_end.has_tag (invisible_tag)) {
-                continue;
-            } else {
-                search_end.backward_char ();
-                break;
-            }
+        while (search_end.has_tag (invisible_tag) && search_end.forward_char ()) {
         }
         
         var text = buffer.get_text (start, end, false);
@@ -646,13 +634,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
             }
         }
         
-        while (expanded_end.forward_char ()) {
-            if (expanded_end.has_tag (invisible_tag)) {
-                continue;
-            } else {
-                expanded_end.backward_char ();
-                break;
-            }
+        while (expanded_end.has_tag (invisible_tag) && expanded_end.forward_char ()) {
         }
         
         ExpandedRange range = ExpandedRange ();
@@ -821,7 +803,8 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         var line_text = buffer.get_text (line_start, line_end, false);
         
         if (line_text.has_prefix ("- ") || line_text.has_prefix ("• ")) {
-            var content = line_text.substring (2).strip ();
+            int prefix_len = line_text.has_prefix ("• ") ? "• ".length : 2;
+            var content = line_text.substring (prefix_len).strip ();
             if (content == "") {
                 buffer.delete (ref line_start, ref line_end);
             } else {
@@ -1156,6 +1139,11 @@ public class Widgets.MarkdownEditor : Adw.Bin {
             
             if (link_regex.match (text, 0, out match_info)) {
                 do {
+                    var link_url = match_info.fetch (2);
+                    if (!MarkdownProcessor.is_safe_link_uri (normalize_url (link_url))) {
+                        continue;
+                    }
+
                     int full_start_pos, full_end_pos;
                     match_info.fetch_pos (0, out full_start_pos, out full_end_pos);
                     
@@ -1236,7 +1224,7 @@ public class Widgets.MarkdownEditor : Adw.Bin {
                 } while (match_info.next ());
             }
             
-            var plain_url_regex = new GLib.Regex ("(?<!\\[)(?<!\\()\\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s)]+");
+            var plain_url_regex = new GLib.Regex ("(?<!\\[)(?<!\\()\\bhttps?://[^\\s)]+", GLib.RegexCompileFlags.CASELESS);
             
             if (plain_url_regex.match (text, 0, out match_info)) {
                 do {
@@ -1706,6 +1694,9 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         
         if (url != "") {
             var normalized_url = normalize_url (url);
+            if (!MarkdownProcessor.is_safe_link_uri (normalized_url)) {
+                return;
+            }
             var launcher = new Gtk.UriLauncher (normalized_url);
             launcher.launch.begin (text_view.get_root () as Gtk.Window, null, (obj, res) => {
                 try {

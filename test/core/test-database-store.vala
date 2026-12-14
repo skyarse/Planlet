@@ -404,6 +404,84 @@ void test_dated_pages_project_fallback () {
     assert_true (settings.get_boolean ("show-overdue-indicator"));
 }
 
+void test_subtask_uncheck_preserves_siblings () {
+    var store = Services.Store.instance ();
+
+    var proj = new Objects.Project ();
+    proj.id = "proj-subtask-uncheck";
+    proj.name = "Subtasks";
+    proj.source_id = SourceType.LOCAL.to_string ();
+    store.insert_project (proj);
+
+    var parent = new Objects.Item ();
+    parent.id = "item-uncheck-parent";
+    parent.project_id = proj.id;
+    parent.content = "Parent";
+    store.insert_item (parent);
+
+    var sub1 = new Objects.Item ();
+    sub1.id = "item-uncheck-sub1";
+    sub1.project_id = proj.id;
+    sub1.parent_id = parent.id;
+    sub1.content = "Sub 1";
+    store.insert_item (sub1);
+
+    var sub2 = new Objects.Item ();
+    sub2.id = "item-uncheck-sub2";
+    sub2.project_id = proj.id;
+    sub2.parent_id = parent.id;
+    sub2.content = "Sub 2";
+    store.insert_item (sub2);
+
+    // Completing parent marks parent and both subtasks checked.
+    parent.checked = true;
+    parent.completed_at = new GLib.DateTime.now_local ().to_string ();
+    store.complete_item (parent, false);
+
+    // Unchecking only sub1 reopens parent, but must keep sub2 checked in SQLite.
+    sub1.checked = false;
+    sub1.completed_at = "";
+    store.complete_item (sub1, true);
+
+    store.reset_cache ();
+
+    var reloaded_parent = store.get_item (parent.id);
+    var reloaded_sub1 = store.get_item (sub1.id);
+    var reloaded_sub2 = store.get_item (sub2.id);
+    assert_nonnull (reloaded_parent);
+    assert_nonnull (reloaded_sub1);
+    assert_nonnull (reloaded_sub2);
+    assert_false (reloaded_parent.checked);
+    assert_false (reloaded_sub1.checked);
+    assert_true (reloaded_sub2.checked);
+}
+
+void test_zip_archive_rejects_overflow_offsets () {
+    // Minimal 22-byte EOCD with cd_offset = 0xFFFFFFFF and cd_size = 1 (uint32 wrap to 0).
+    uint8[] crafted = {
+        0x50, 0x4b, 0x05, 0x06,
+        0x00, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x01, 0x00,
+        0x01, 0x00, 0x00, 0x00,
+        0xff, 0xff, 0xff, 0xff,
+        0x00, 0x00
+    };
+    string bad_zip = Path.build_filename (test_tmp_root, "bad-overflow.zip");
+    try {
+        FileUtils.set_data (bad_zip, crafted);
+    } catch (FileError e) {
+        assert_not_reached ();
+    }
+
+    bool threw = false;
+    try {
+        new Utils.ZipArchive.Reader.from_file (bad_zip);
+    } catch (Error e) {
+        threw = true;
+    }
+    assert_true (threw);
+}
+
 int main (string[] args) {
     try {
         test_tmp_root = DirUtils.make_tmp ("planlet-db-test-XXXXXX");
@@ -416,13 +494,21 @@ int main (string[] args) {
 
     Test.init (ref args);
 
-    Services.Database.get_default ().init_database ();
+    bool saw_is_opened_in_signal = false;
+    var db = Services.Database.get_default ();
+    db.opened.connect (() => {
+        saw_is_opened_in_signal = db.is_opened;
+    });
+    db.init_database ();
+    assert_true (saw_is_opened_in_signal);
 
     Test.add_func ("/core/db/integrity_and_persistence", test_integrity_and_persistence_roundtrip);
     Test.add_func ("/core/db/subtasks_move_and_cascade", test_subtasks_move_and_cascade_delete);
     Test.add_func ("/core/db/search_trash_and_inbox_fallback", test_search_trash_and_inbox_fallback);
     Test.add_func ("/core/db/backup_export_and_zip_roundtrip", test_backup_export_and_zip_roundtrip);
     Test.add_func ("/core/db/dated_pages_project_fallback", test_dated_pages_project_fallback);
+    Test.add_func ("/core/db/subtask_uncheck_preserves_siblings", test_subtask_uncheck_preserves_siblings);
+    Test.add_func ("/core/db/zip_archive_rejects_overflow_offsets", test_zip_archive_rejects_overflow_offsets);
 
     return Test.run ();
 }

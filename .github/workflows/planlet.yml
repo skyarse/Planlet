@@ -385,6 +385,7 @@ jobs:
             mkdir -p "$gpg_home"
             chmod 700 "$gpg_home"
             base64 -d <<< "$FLATPAK_GPG_PRIVATE_KEY" | gpg --homedir "$gpg_home" --batch --import
+            unset FLATPAK_GPG_PRIVATE_KEY
             expected_fpr=$(gpg --homedir "$gpg_home" --show-keys --with-colons build-aux/flatpak/planlet.gpg | awk -F: '$1 == "fpr" {print $10; exit}')
             imported_fpr=$(gpg --homedir "$gpg_home" --list-secret-keys --with-colons | awk -F: '$1 == "fpr" {print $10; exit}')
             if [[ -z "$expected_fpr" || "$expected_fpr" != "$imported_fpr" ]]; then
@@ -516,7 +517,9 @@ jobs:
           test -f "$work_root/AppDir/io.github.skyarse.Planlet.png"
           ! ls "$work_root/AppDir/lib"/libecal* "$work_root/AppDir/lib"/libgoa* >/dev/null 2>&1
 
-          curl -fsSL https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$work_root/appimagetool.AppImage"
+          unset FLATPAK_GPG_PRIVATE_KEY
+          curl -fsSL --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o "$work_root/appimagetool.AppImage"
+          printf '%s  %s\n' 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0' "$work_root/appimagetool.AppImage" | sha256sum --check
           chmod +x "$work_root/appimagetool.AppImage"
           (cd "$work_root" && ./appimagetool.AppImage --appimage-extract >/dev/null && mv squashfs-root appimagetool-root)
           (cd "$work_root/out" && ARCH=x86_64 "$work_root/appimagetool-root/AppRun" --comp zstd \

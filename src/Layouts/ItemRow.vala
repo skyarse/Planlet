@@ -1736,17 +1736,22 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         Services.Store.instance ().set_item_trash (item, true);
 
         var toast = new Adw.Toast (_("%s was deleted").printf (Util.get_default ().get_short_name (item.content)));
+        toast.use_markup = false;
         toast.button_label = _("Undo");
         toast.priority = HIGH;
         toast.timeout = 3;
 
         Services.EventBus.get_default ().send_toast (toast);
 
+        bool undone = false;
         signals_map[toast.dismissed.connect (() => {
-            item.delete_item ();
+            if (!undone) {
+                item.delete_item ();
+            }
         })] = toast;
 
         signals_map[toast.button_clicked.connect (() => {
+            undone = true;
             Services.Store.instance ().set_item_trash (item, false);
             main_revealer.reveal_child = true;
         })] = toast;

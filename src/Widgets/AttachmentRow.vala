@@ -101,17 +101,22 @@ public class Widgets.AttachmentRow : Gtk.ListBoxRow {
                 throw new GLib.IOError.INVALID_ARGUMENT ("File path is empty");
             }
 
+            string? uri_scheme = GLib.Uri.parse_scheme (attachment.file_path);
+            if (uri_scheme == null || uri_scheme.down () != "file") {
+                throw new GLib.IOError.INVALID_ARGUMENT ("Unsupported attachment URI scheme");
+            }
+
             var file = GLib.File.new_for_uri (attachment.file_path);
             if (!file.query_exists ()) {
                 throw new GLib.IOError.NOT_FOUND ("File no longer exists");
             }
 
-            var app_info = GLib.AppInfo.get_default_for_uri_scheme ("file");
+            var file_info = file.query_info (GLib.FileAttribute.STANDARD_CONTENT_TYPE,
+                                             GLib.FileQueryInfoFlags.NONE);
+            var content_type = file_info.get_content_type ();
+            var app_info = content_type != null ? GLib.AppInfo.get_default_for_type (content_type, false) : null;
             if (app_info == null) {
-                var file_info = file.query_info (GLib.FileAttribute.STANDARD_CONTENT_TYPE,
-                                                 GLib.FileQueryInfoFlags.NONE);
-                var content_type = file_info.get_content_type ();
-                app_info = GLib.AppInfo.get_default_for_type (content_type, false);
+                app_info = GLib.AppInfo.get_default_for_uri_scheme ("file");
             }
 
             if (app_info != null) {

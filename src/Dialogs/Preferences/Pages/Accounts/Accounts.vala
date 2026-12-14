@@ -712,9 +712,12 @@ public class Dialogs.Preferences.Pages.Accounts : Dialogs.Preferences.Pages.Base
         }
 
         public void hide_destroy () {
-            main_revealer.reveal_child = false;
+            uint duration = main_revealer != null ? main_revealer.transition_duration : 0;
+            if (main_revealer != null) {
+                main_revealer.reveal_child = false;
+            }
             clean_up ();
-            Timeout.add (main_revealer.transition_duration, () => {
+            Timeout.add (duration, () => {
                 var parent_box = parent as Gtk.ListBox;
                 if (parent_box != null) {
                     parent_box.remove (this);

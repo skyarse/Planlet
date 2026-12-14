@@ -90,15 +90,20 @@ public class Services.Notification : GLib.Object {
             return;
         }
 
+        var reminder_dt = reminder.datetime;
+        if (reminder_dt == null) {
+            return;
+        }
+
         var now = new GLib.DateTime.now_local ();
-        if (reminder.datetime.compare (now) <= 0) {
+        if (reminder_dt.compare (now) <= 0) {
             GLib.Notification? notification = build_notification (reminder);
             if (notification != null) {
                 Planify.instance.send_notification (reminder.id, notification);
             }
             Services.Store.instance ().delete_reminder (reminder);
-        } else if (Utils.Datetime.is_same_day (reminder.datetime, now)) {
-            TimeSpan remaining = time_until_now (reminder.datetime);
+        } else if (Utils.Datetime.is_same_day (reminder_dt, now)) {
+            TimeSpan remaining = time_until_now (reminder_dt);
             uint interval = remaining > 0 ? (uint) remaining : 1;
             string uid = "%u-%u".printf (interval, GLib.Random.next_int ());
             reminders.set (reminder.id, uid);

@@ -880,7 +880,7 @@ namespace Chrono {
 
             var now = new DateTime.now_local ();
             string? half_unit = match.fetch (1);
-            DateTime target;
+            DateTime? target = null;
             bool is_date_unit = false;
             int unit_end_pos = end_pos;
 
@@ -907,7 +907,7 @@ namespace Chrono {
                 if (num_str != null && num_str.length > 0) {
                     amount = RUConstants.parse_number (num_str);
                 }
-                if (amount <= 0) {
+                if (amount <= 0 || amount > 100000) {
                     return null;
                 }
 
@@ -917,7 +917,10 @@ namespace Chrono {
 
                 string unit = match.fetch (3).down ();
                 if (unit.has_prefix ("мин")) {
-                    var date = now.add_minutes (amount);
+                    DateTime? date = now.add_minutes (amount);
+                    if (date == null) {
+                        return null;
+                    }
                     string matched = text.substring (start_pos, unit_end_pos - start_pos);
                     var min_res = make_result_span (start_pos, unit_end_pos, matched, date);
                     if (min_res != null) {
@@ -925,7 +928,10 @@ namespace Chrono {
                     }
                     return min_res;
                 } else if (unit.has_prefix ("час")) {
-                    var date = now.add_hours (amount);
+                    DateTime? date = now.add_hours (amount);
+                    if (date == null) {
+                        return null;
+                    }
                     string matched = text.substring (start_pos, unit_end_pos - start_pos);
                     var hr_res = make_result_span (start_pos, unit_end_pos, matched, date);
                     if (hr_res != null) {
@@ -939,17 +945,17 @@ namespace Chrono {
                     target = now.add_weeks (amount);
                     is_date_unit = true;
                 } else if (unit.has_prefix ("месяц")) {
-                    target = now.add_months (amount);
+                    target = amount <= 12000 ? now.add_months (amount) : null;
                     is_date_unit = true;
                 } else if (unit == "год" || unit == "года" || unit == "лет") {
-                    target = now.add_years (amount);
+                    target = amount <= 1000 ? now.add_years (amount) : null;
                     is_date_unit = true;
                 } else {
                     return null;
                 }
             }
 
-            if (!is_date_unit) {
+            if (!is_date_unit || target == null) {
                 return null;
             }
 
