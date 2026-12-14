@@ -5015,3 +5015,27 @@ msgstr "Не удалось обновить задачу на сервере Ca
 
 msgid "Failed to complete task on CalDAV server"
 msgstr "Не удалось завершить задачу на сервере CalDAV"
+
+msgid "Lightweight task manager for Linux"
+msgstr "Лёгкий менеджер задач для Linux"
+
+msgid "task;tasks;project;todo;reminder;reminders;caldav;nextcloud;planner;planlet;"
+msgstr "task;tasks;project;todo;reminder;reminders;caldav;nextcloud;planner;planlet;задачи;проекты;дела;напоминания;планировщик;"
+
+msgid "Planlet is a lightweight Linux task manager built with GTK 4, libadwaita, Vala, SQLite, and Rust, forked from Planify."
+msgstr "Planlet — лёгкий менеджер задач для Linux на базе GTK 4, libadwaita, Vala, SQLite и Rust, форк Planify."
+
+msgid "Local SQLite storage with WAL mode and indexed queries"
+msgstr "Локальное хранилище SQLite с режимом WAL и индексированными запросами"
+
+msgid "CalDAV (Baïkal, Radicale, Nextcloud) synchronization"
+msgstr "Синхронизация по CalDAV (Baïkal, Radicale, Nextcloud)"
+
+msgid "Projects, sections, subtasks, labels, priorities, reminders, recurrence, List and Kanban Board views"
+msgstr "Проекты, разделы, подзадачи, метки, приоритеты, напоминания, повторения, режимы списка и канбан-доски"
+
+msgid "Low memory footprint without Evolution Data Server or GNOME Online Accounts dependencies"
+msgstr "Низкое потребление памяти без зависимостей от Evolution Data Server и GNOME Online Accounts"
+
+msgid "Native Wayland and KDE Plasma support"
+msgstr "Нативная поддержка Wayland и KDE Plasma"

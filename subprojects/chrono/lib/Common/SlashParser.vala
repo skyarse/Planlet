@@ -75,18 +75,34 @@ namespace Chrono {
             }
             
             DateTime? parsed_date = new DateTime.local (year, month, day, 0, 0, 0);
-            if (parsed_date == null) {
-                return null;
-            }
-
-            if (explicit_year) {
-                if (parsed_date.compare (today_start) < 0) {
-                    return null;
+            if (!explicit_year && month == 2 && day == 29) {
+                int candidate_year = year;
+                parsed_date = null;
+                while (candidate_year <= now.get_year () + 8) {
+                    var candidate = new DateTime.local (candidate_year, 2, 29, 0, 0, 0);
+                    if (candidate != null && candidate.compare (today_start) >= 0) {
+                        parsed_date = candidate;
+                        break;
+                    }
+                    candidate_year++;
                 }
-            } else if (parsed_date.compare (today_start) < 0) {
-                parsed_date = new DateTime.local (year + 1, month, day, 0, 0, 0);
                 if (parsed_date == null) {
                     return null;
+                }
+            } else {
+                if (parsed_date == null) {
+                    return null;
+                }
+
+                if (explicit_year) {
+                    if (parsed_date.compare (today_start) < 0) {
+                        return null;
+                    }
+                } else if (parsed_date.compare (today_start) < 0) {
+                    parsed_date = new DateTime.local (year + 1, month, day, 0, 0, 0);
+                    if (parsed_date == null) {
+                        return null;
+                    }
                 }
             }
 

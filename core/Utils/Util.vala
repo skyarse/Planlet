@@ -313,6 +313,8 @@ public class Util : GLib.Object {
             }
         }
 
+        Utils.Datetime.reset_locale_cache ();
+
         string? env_locale_dir = Environment.get_variable ("PLANIFY_LOCALE_DIR");
         string langpack_dir = (env_locale_dir != null && env_locale_dir != "") ? env_locale_dir : default_locale_dir;
         gettext_domain = gettext_package;
