@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.TimeZone;
 
 public final class DavClientTest {
     private static final String BASE = "https://dav.example.test/dav.php";
@@ -24,6 +25,15 @@ public final class DavClientTest {
         check(task.pinned && task.parent.equals("parent") && task.repeat.equals("remote") && !task.done, "recurrence and parent");
         check(task.raw.equals(PAYLOAD) && DavClient.parseTask("corrupt") == null, "preserved original and rejected invalid");
         check(DavClient.parseTask(PAYLOAD.replace("END:VTODO", "END:VEVENT")) == null, "rejects broken components");
+
+        TimeZone prevTz = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT+3"));
+            Task utcTask = DavClient.parseTask("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:tz\r\nSUMMARY:Midnight\r\nDUE:20261202T220000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n");
+            check(utcTask != null && LocalDate.of(2026, 12, 3).equals(utcTask.due), "UTC DUE converts to local date");
+        } finally {
+            TimeZone.setDefault(prevTz);
+        }
 
         String digest = DavClient.authorize(Arrays.asList("Basic realm=\"other\"",
                 "Digest realm=\"testrealm@host.com\", qop=\"auth,auth-int\","
