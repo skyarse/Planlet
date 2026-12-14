@@ -1008,8 +1008,9 @@ public class Objects.Project : Objects.BaseObject {
     }
 
     public void share_mail () {
-        string uri = "";
-        uri += "mailto:?subject=%s&body=%s".printf (name, to_markdown ());
+        string escaped_subject = GLib.Uri.escape_string (name ?? "", null, true);
+        string escaped_body = GLib.Uri.escape_string (to_markdown (), null, true);
+        string uri = "mailto:?subject=%s&body=%s".printf (escaped_subject, escaped_body);
         try {
             AppInfo.launch_default_for_uri (uri, null);
         } catch (Error e) {

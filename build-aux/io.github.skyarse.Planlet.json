@@ -72,7 +72,8 @@
                 {
                     "type" : "git",
                     "url" : "https://github.com/flatpak/libportal.git",
-                    "tag" : "0.9.1"
+                    "tag" : "0.9.1",
+                    "commit" : "8f5dc8d192f6e31dafe69e35219e3b707bde71ce"
                 }
             ]
         },
@@ -101,7 +102,8 @@
                 {
                     "type" : "git",
                     "url" : "https://gitlab.gnome.org/chergert/libspelling.git",
-                    "tag" : "0.4.10"
+                    "tag" : "0.4.10",
+                    "commit" : "1facdde8e1c0fd72bed806f9a9be2fbec83af5f2"
                 }
             ]
         },

@@ -60,9 +60,6 @@ public class Views.Scheduled.ScheduledRange : Views.Scheduled.ScheduledSection {
         title_box.append (date_range_label);
 
         header_content = create_header (title_box);
-        #if WITH_EVOLUTION
-        setup_events (header_content);
-        #endif
 
         header_content_wraper = new Adw.Bin () {
             child = header_content,
@@ -199,13 +196,4 @@ public class Views.Scheduled.ScheduledRange : Views.Scheduled.ScheduledSection {
         listbox_revealer.reveal_child = has_items;
     }
 
-#if WITH_EVOLUTION
-    protected override Widgets.EventsList? create_events_list () {
-        return new Widgets.EventsList.for_range (start_date, end_date) {
-            hexpand = true,
-            valign = Gtk.Align.START,
-            margin_top = 6
-        };
-    }
-#endif
 }

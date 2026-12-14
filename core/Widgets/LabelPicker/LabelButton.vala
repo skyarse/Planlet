@@ -87,7 +87,6 @@ public class Widgets.LabelPicker.LabelButton : Adw.Bin {
 
             labels_label = new Gtk.Label (_("Select Labels")) {
                 xalign = 0,
-                use_markup = true,
                 halign = START,
                 ellipsize = Pango.EllipsizeMode.END,
                 css_classes = { "caption" }

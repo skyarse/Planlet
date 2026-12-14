@@ -86,33 +86,6 @@ public abstract class Views.Scheduled.ScheduledSection : Gtk.ListBoxRow {
         })] = Services.Settings.get_default ().settings;
     }
 
-#if WITH_EVOLUTION
-    protected Widgets.EventsList? event_list;
-    protected Gtk.Revealer? event_list_revealer;
-
-    protected virtual Widgets.EventsList? create_events_list () {
-        return null;
-    }
-
-    protected void setup_events (Gtk.Box header_content) {
-        event_list = create_events_list ();
-        if (event_list == null) {
-            return;
-        }
-
-        event_list_revealer = new Gtk.Revealer () {
-            transition_type = Gtk.RevealerTransitionType.SLIDE_DOWN,
-            reveal_child = event_list.has_items,
-            child = event_list
-        };
-
-        header_content.append (event_list_revealer);
-
-        signal_map[event_list.change.connect (() => {
-            event_list_revealer.reveal_child = event_list.has_items;
-        })] = event_list;
-    }
-#endif
 
 
     protected Gtk.MenuButton header_menu_button;
@@ -230,10 +203,5 @@ public abstract class Views.Scheduled.ScheduledSection : Gtk.ListBoxRow {
 
         cleanup_signals ();
 
-#if WITH_EVOLUTION
-        if (event_list != null) {
-            event_list.clean_up ();
-        }
-#endif
     }
 }

@@ -9,7 +9,9 @@ gobject_dep = dependency('gobject-2.0')
 gee_dep = dependency('gee-0.8')
 
 subdir('lib')
-subdir('data')
+if not meson.is_subproject()
+  subdir('data')
+endif
 
 if get_option('docs')
   subdir('doc')

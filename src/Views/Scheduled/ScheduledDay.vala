@@ -58,9 +58,6 @@ public class Views.Scheduled.ScheduledDay : Views.Scheduled.ScheduledSection {
         title_box.append (date_format_label);
 
         header_content = create_header (title_box);
-        #if WITH_EVOLUTION
-        setup_events (header_content);
-        #endif
 
         header_content_wraper = new Adw.Bin () {
             child = header_content,
@@ -190,15 +187,6 @@ public class Views.Scheduled.ScheduledDay : Views.Scheduled.ScheduledSection {
         return valid_due || valid_deadline;
     }
 
-    #if WITH_EVOLUTION
-    protected override Widgets.EventsList? create_events_list () {
-        return new Widgets.EventsList.for_day (date) {
-            hexpand = true,
-            valign = Gtk.Align.START,
-            margin_top = 6
-        };
-    }
-    #endif
 
     protected override void valid_add_item (Objects.Item item) {
         base.valid_add_item (item);

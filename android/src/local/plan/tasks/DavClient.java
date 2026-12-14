@@ -13,6 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -256,6 +259,11 @@ final class DavClient {
     private static LocalDate date(String value) {
         if (value.length() < 8) return null;
         try {
+            if (value.length() >= 16 && value.charAt(8) == 'T' && value.endsWith("Z")) {
+                LocalDateTime utc = LocalDateTime.parse(value.substring(0, 15), DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss"));
+                LocalDate local = utc.atOffset(ZoneOffset.UTC).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+                return local.getYear() < 1 ? null : local;
+            }
             LocalDate result = LocalDate.parse(value.substring(0, 8), DateTimeFormatter.BASIC_ISO_DATE);
             return result.getYear() < 1 ? null : result;
         } catch (DateTimeException ignored) {

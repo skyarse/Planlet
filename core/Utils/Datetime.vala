@@ -752,9 +752,6 @@ public class Utils.Datetime {
     }
 
     public static ICal.Timezone ? get_system_timezone () {
-        #if WITH_EVOLUTION
-        return ECal.util_get_system_timezone ();
-        #else
         string tzid = new GLib.TimeZone.local ().get_identifier ();
         var tz = ICal.Timezone.get_builtin_timezone (tzid);
         if (tz == null) {
@@ -764,7 +761,6 @@ public class Utils.Datetime {
             tz = ICal.Timezone.get_utc_timezone ();
         }
         return tz;
-        #endif
     }
 
 

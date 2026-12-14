@@ -550,7 +550,7 @@ public class MainWindow : Adw.ApplicationWindow {
                 hide ();
                 return true;
             }
-            Planify.instance.release ();
+            Planify.instance.release_if_held ();
             return false;
         });
     }
@@ -709,9 +709,6 @@ public class MainWindow : Adw.ApplicationWindow {
 
         setup_network_monitor ();
 
-#if WITH_EVOLUTION
-        Services.Store.instance ().setup_calendar_events ();
-#endif
 
         Services.Store.instance ().cleanup_trash_on_startup ();
     }

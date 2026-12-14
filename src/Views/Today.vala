@@ -23,10 +23,6 @@ public class Views.Today : Adw.Bin {
     private Layouts.HeaderBar headerbar;
     private Gtk.Label title_label;
     private Gtk.Label date_label;
-    #if WITH_EVOLUTION
-    private Widgets.EventsList event_list;
-    private Gtk.Revealer event_list_revealer;
-    #endif
     private Gtk.ListBox listbox;
     private Gtk.Revealer today_revealer;
     private Gtk.ListBox overdue_listbox;
@@ -137,19 +133,6 @@ public class Views.Today : Adw.Bin {
         title_box.append (title_label);
         title_box.append (date_label);
 
-        #if WITH_EVOLUTION
-        event_list = new Widgets.EventsList.for_day (date) {
-            margin_top = 12,
-            margin_start = 30,
-            margin_end = 24
-        };
-
-        event_list_revealer = new Gtk.Revealer () {
-            transition_type = Gtk.RevealerTransitionType.SLIDE_DOWN,
-            reveal_child = event_list.has_items,
-            child = event_list
-        };
-        #endif
 
         filters = new Widgets.FilterFlowBox () {
             valign = Gtk.Align.START,
@@ -333,9 +316,6 @@ public class Views.Today : Adw.Bin {
         };
 
         content_box.append (title_box);
-        #if WITH_EVOLUTION
-        content_box.append (event_list_revealer);
-        #endif
         content_box.append (filters);
         content_box.append (listbox_placeholder_stack);
 
@@ -380,9 +360,6 @@ public class Views.Today : Adw.Bin {
             date = new GLib.DateTime.now_local ();
             update_today_label ();
             add_today_items ();
-            #if WITH_EVOLUTION
-            event_list.refresh (date);
-            #endif
         })] = Services.EventBus.get_default ();
 
         signal_map[Services.Store.instance ().item_added.connect (valid_add_item)] = Services.Store.instance ();
@@ -434,11 +411,6 @@ public class Views.Today : Adw.Bin {
             prepare_new_item ();
         })] = magic_button;
 
-        #if WITH_EVOLUTION
-        event_list.change.connect (() => {
-            event_list_revealer.reveal_child = event_list.has_items;
-        });
-        #endif
 
         signal_map[Services.Settings.get_default ().settings.changed["today-sort-order"].connect (() => {
             listbox.invalidate_sort ();
@@ -572,9 +544,6 @@ public class Views.Today : Adw.Bin {
             today_header_box.sensitive = !active;
             overdue_header_box.sensitive = !active;
 
-            #if WITH_EVOLUTION
-            event_list.sensitive = !active;
-            #endif
         })] = Services.EventBus.get_default ();
     }
 
@@ -1051,8 +1020,5 @@ public class Views.Today : Adw.Bin {
         if (filters != null) filters.clean_up ();
         if (reschedule_button != null) reschedule_button.clean_up ();
 
-        #if WITH_EVOLUTION
-        event_list.clean_up ();
-        #endif
     }
 }
