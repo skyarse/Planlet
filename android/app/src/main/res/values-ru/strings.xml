@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Planlet</string>
+
+    <!-- Navigation & Filters -->
+    <string name="nav_inbox">Входящие</string>
+    <string name="nav_today">Сегодня</string>
+    <string name="nav_upcoming">Предстоящие</string>
+    <string name="nav_labels">Метки</string>
+    <string name="nav_completed">Выполнено</string>
+    <string name="nav_all_tasks">Все задачи</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="nav_connect_caldav">Подключить CalDAV</string>
+    <string name="nav_local_projects">Локальные</string>
+    <string name="nav_caldav_protocol">протокол CalDAV</string>
+
+    <!-- Actions -->
+    <string name="action_add_task">Добавить задачу</string>
+    <string name="action_add_project">Новый проект</string>
+    <string name="action_add_section">Новый раздел</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_undo">Отменить</string>
+    <string name="action_sync">Синхронизировать</string>
+    <string name="action_search">Поиск задач</string>
+    <string name="action_mark_done">Готово</string>
+    <string name="action_clear">Очистить</string>
+    <string name="action_connect">Подключить</string>
+    <string name="action_disconnect">Отключить</string>
+    <string name="action_rename">Переименовать</string>
+
+    <!-- Task Editor -->
+    <string name="task_new">Новая задача</string>
+    <string name="task_edit">Редактировать задачу</string>
+    <string name="task_title_hint">Название задачи</string>
+    <string name="task_notes_hint">Примечание</string>
+    <string name="task_project">Проект</string>
+    <string name="task_section">Раздел</string>
+    <string name="task_no_section">Без раздела</string>
+    <string name="task_due_date">Срок</string>
+    <string name="task_due_time">Время</string>
+    <string name="task_set_date">Выбрать дату</string>
+    <string name="task_set_time">Добавить время</string>
+    <string name="task_priority">Приоритет</string>
+    <string name="task_priority_1">P1</string>
+    <string name="task_priority_2">P2</string>
+    <string name="task_priority_3">P3</string>
+    <string name="task_priority_4">P4</string>
+    <string name="task_labels">Метки</string>
+    <string name="task_labels_hint">Метки через запятую</string>
+    <string name="task_repeat">Повтор</string>
+    <string name="task_repeat_none">Без повтора</string>
+    <string name="task_repeat_daily">Каждый день</string>
+    <string name="task_repeat_weekly">Каждую неделю</string>
+    <string name="task_repeat_monthly">Каждый месяц</string>
+    <string name="task_repeat_yearly">Каждый год</string>
+    <string name="task_repeat_custom">Свой (%1$s)</string>
+    <string name="task_reminder">Напоминание</string>
+    <string name="task_reminder_none">Выкл</string>
+    <string name="task_reminder_at_due">В срок</string>
+    <string name="task_reminder_15m">За 15 мин</string>
+    <string name="task_reminder_1h">За 1 час</string>
+    <string name="task_reminder_1d">За 1 день</string>
+    <string name="task_pin">Закрепить</string>
+    <string name="task_subtasks">Подзадачи</string>
+    <string name="task_subtask_hint">Добавить подзадачу</string>
+    <string name="task_completed_toast">Задача выполнена</string>
+    <string name="task_uncompleted_toast">Задача возвращена</string>
+    <string name="task_delete_confirm">Удалить эту задачу?</string>
+
+    <!-- Projects & Sections -->
+    <string name="project_name_hint">Название проекта</string>
+    <string name="project_emoji_hint">Эмодзи (необязательно)</string>
+    <string name="project_desc_hint">Описание (необязательно)</string>
+    <string name="project_delete_confirm">Удалить проект «%1$s» и все его задачи?</string>
+    <string name="section_name_hint">Название раздела</string>
+    <string name="section_unsectioned">Без раздела</string>
+
+    <!-- CalDAV Setup -->
+    <string name="caldav_title">Подключение CalDAV</string>
+    <string name="caldav_server_hint">Адрес сервера (например, https://baikal.example.com/dav.php/)</string>
+    <string name="caldav_user_hint">Логин</string>
+    <string name="caldav_password_hint">Пароль</string>
+    <string name="caldav_connecting">Подключение и синхронизация…</string>
+    <string name="caldav_connected">Аккаунт CalDAV подключён</string>
+    <string name="caldav_pending_banner">Ожидает синхронизации: %1$d</string>
+    <string name="caldav_sync_error">Ошибка синхронизации: %1$s</string>
+
+    <!-- Settings -->
+    <string name="settings_theme">Тема</string>
+    <string name="settings_theme_system">Системная</string>
+    <string name="settings_theme_light">Светлая</string>
+    <string name="settings_theme_dark">Тёмная</string>
+    <string name="settings_language">Язык</string>
+    <string name="settings_language_system">Системный</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_ru">Русский</string>
+    <string name="settings_sync_interval">Фоновая синхронизация</string>
+    <string name="settings_sync_off">Только вручную</string>
+    <string name="settings_sync_minutes">Каждые %1$d мин</string>
+    <string name="settings_notifications">Напоминания о сроках</string>
+    <string name="settings_accounts">Подключённые аккаунты</string>
+    <string name="settings_no_accounts">Аккаунты CalDAV не подключены</string>
+    <string name="settings_last_sync">Обновлено: %1$s</string>
+    <string name="settings_never_synced">Ещё не синхронизировано</string>
+
+    <!-- Empty states & dates -->
+    <string name="empty_tasks_title">Задач пока нет</string>
+    <string name="empty_tasks_subtitle">Нажмите +, чтобы создать новую задачу</string>
+    <string name="empty_labels_title">Меток пока нет</string>
+    <string name="empty_labels_subtitle">Добавляйте метки к задачам, чтобы фильтровать их здесь</string>
+    <string name="date_today">Сегодня</string>
+    <string name="date_tomorrow">Завтра</string>
+    <string name="date_yesterday">Вчера</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_name">Напоминания о задачах</string>
+    <string name="notification_channel_desc">Уведомления о сроках выполнения задач</string>
+</resources>
