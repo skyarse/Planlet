@@ -68,7 +68,6 @@ public class Widgets.ItemChangeHistoryRow : Gtk.ListBoxRow {
         }
 
         var type_string = new Gtk.Label (_type_string) {
-            use_markup = true,
             halign = Gtk.Align.START,
             margin_bottom = 3,
             ellipsize = Pango.EllipsizeMode.END

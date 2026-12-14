@@ -215,7 +215,6 @@ public class Widgets.ItemDetailCompleted : Adw.NavigationPage {
 
         card_grid.attach (new Gtk.Label (value) {
             xalign = 0,
-            use_markup = true,
             halign = START,
             ellipsize = Pango.EllipsizeMode.END,
             css_classes = { "caption" }

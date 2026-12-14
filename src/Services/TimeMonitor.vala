@@ -31,6 +31,7 @@ public class Services.TimeMonitor : Object {
 
     private DateTime last_registered_date;
     private uint midnight_timeout_id = 0;
+    private uint drift_check_timeout_id = 0;
     private bool resume_listeners_connected = false;
 
     public void init_timeout () {
@@ -38,7 +39,28 @@ public class Services.TimeMonitor : Object {
         Services.LogService.get_default ().info ("TimeMonitor", "Initialized, tracking date: %s".printf (last_registered_date.format ("%Y-%m-%d")));
 
         schedule_midnight_check ();
+        schedule_wall_clock_drift_check ();
         listen_for_system_resume ();
+    }
+
+    private void schedule_wall_clock_drift_check () {
+        if (drift_check_timeout_id != 0) {
+            GLib.Source.remove (drift_check_timeout_id);
+            drift_check_timeout_id = 0;
+        }
+
+        // Monotonic timers pause across system suspend on Linux; poll wall-clock date
+        // every 5 minutes as a lightweight fallback when logind/ScreenSaver signals do not fire.
+        drift_check_timeout_id = Timeout.add_seconds (300, () => {
+            var now = new DateTime.now_local ();
+            if (now.get_day_of_month () != last_registered_date.get_day_of_month () ||
+                now.get_month () != last_registered_date.get_month () ||
+                now.get_year () != last_registered_date.get_year ()) {
+                check_day_change (true);
+                schedule_midnight_check ();
+            }
+            return GLib.Source.CONTINUE;
+        });
     }
 
     private void schedule_midnight_check () {

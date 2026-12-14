@@ -37,6 +37,7 @@ public class Planify : Adw.Application {
     private static bool clear_database = false;
     private static bool show_log_path = false;
     private static string lang = "";
+    private bool is_held = false;
 
     
     #if WITH_LIBPORTAL
@@ -165,7 +166,10 @@ public class Planify : Adw.Application {
         }
 
         if (run_in_background) {
-            hold ();
+            if (!is_held) {
+                is_held = true;
+                hold ();
+            }
         } else {
             main_window.show ();
         }
@@ -174,6 +178,13 @@ public class Planify : Adw.Application {
 
         // Actions
         build_shortcuts ();
+    }
+
+    public void release_if_held () {
+        if (is_held) {
+            is_held = false;
+            release ();
+        }
     }
 
     #if WITH_LIBPORTAL

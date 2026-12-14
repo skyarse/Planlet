@@ -43,7 +43,6 @@ public class Widgets.SectionPicker.SectionButton : Adw.Bin {
 
         section_label = new Gtk.Label (_("Select Section")) {
             xalign = 0,
-            use_markup = true,
             halign = START,
             ellipsize = Pango.EllipsizeMode.END,
             css_classes = { "caption" }
@@ -112,7 +111,7 @@ public class Widgets.SectionPicker.SectionButton : Adw.Bin {
             return;
         }
 
-        if (item.section_id != "") {
+        if (item.section_id != "" && item.section != null) {
             section_label.label = item.section.name;
             section_label.tooltip_text = item.section.name;
             _selected_section_id = item.section_id;

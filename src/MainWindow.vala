@@ -550,7 +550,7 @@ public class MainWindow : Adw.ApplicationWindow {
                 hide ();
                 return true;
             }
-            Planify.instance.release ();
+            Planify.instance.release_if_held ();
             return false;
         });
     }

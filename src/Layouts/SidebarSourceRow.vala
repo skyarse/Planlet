@@ -63,7 +63,7 @@ public class Layouts.SidebarSourceRow : Gtk.ListBoxRow {
 
             signal_map[source.sync_failed.connect ((status) => {
                 if (status != null) {
-                    sync_button.sync_failed ("<b>%s</b>\n%s".printf (status.title, status.description));
+                    sync_button.sync_failed (Markup.printf_escaped ("<b>%s</b>\n%s", status.title, status.description));
                 } else {
                     sync_button.sync_failed ();
                 }
