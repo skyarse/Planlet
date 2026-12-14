@@ -32,11 +32,16 @@ zsync_asset="Planlet-x86_64.AppImage.zsync"
 flatpak_asset="Planlet-${ver}-x86_64.flatpak"
 flatpakref_asset="Planlet.flatpakref"
 flatpakrepo_asset="Planlet.flatpakrepo"
+android_asset="Planlet-${ver}-android.apk"
 
 mv Planlet-x86_64.flatpak "$flatpak_asset"
 chmod +x "$appimage_asset"
 
 release_assets=("$appimage_asset" "$zsync_asset" "$flatpak_asset")
+if [[ -f Planlet-android.apk ]]; then
+  mv Planlet-android.apk "$android_asset"
+  release_assets+=("$android_asset")
+fi
 if [[ -f "$flatpakref_asset" ]]; then
   release_assets+=("$flatpakref_asset")
 fi
