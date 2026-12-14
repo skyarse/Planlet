@@ -32,7 +32,7 @@ namespace Chrono {
         public ENCasualTimeParser () {
             try {
                 casual_time_regex = new Regex (
-                    "(?:this)?\\s{0,3}(morning|afternoon|evening|night|midnight|midday|noon)(?=\\W|$)",
+                    "\\b(?:this\\s{1,3})?(morning|afternoon|evening|night|midnight|midday|noon)(?=\\W|$)",
                     RegexCompileFlags.CASELESS
                 );
             } catch (Error e) {

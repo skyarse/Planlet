@@ -31,8 +31,8 @@ namespace Chrono {
         public ENTimeExpressionParser () {
             try {
                 time_expr_regex = new Regex (
-                    "(?:in|within)\\s+(\\d+)\\s+(second|seconds|minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years|s|sec|m|min|mins|h|hr|hrs|d|w|mo|mon|mos|y|yr)|" +
-                    "(\\d+)\\s+(second|seconds|minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years|s|sec|m|min|mins|h|hr|hrs|d|w|mo|mon|mos|y|yr)\\s+(?:from\\s+now|later)",
+                    "\\b(?:in|within)\\s+(\\d+)\\s+(second|seconds|minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years|s|sec|m|min|mins|h|hr|hrs|d|w|mo|mon|mos|y|yr)\\b|" +
+                    "\\b(\\d+)\\s+(second|seconds|minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years|s|sec|m|min|mins|h|hr|hrs|d|w|mo|mon|mos|y|yr)\\s+(?:from\\s+now|later)\\b",
                     RegexCompileFlags.CASELESS
                 );
             } catch (Error e) {
@@ -65,8 +65,15 @@ namespace Chrono {
                 return null;
             }
             
+            if (amount <= 0 || amount > 100000) {
+                return null;
+            }
+
             var now = new DateTime.now_local ();
-            DateTime date = add_time_unit (now, time_unit, amount);
+            DateTime? date = add_time_unit (now, time_unit, amount);
+            if (date == null) {
+                return null;
+            }
             
             var result = new ParseResult ();
             result.date = date;
@@ -80,7 +87,7 @@ namespace Chrono {
             return result;
         }
         
-        private DateTime add_time_unit (DateTime date, TimeUnit unit, int amount) {
+        private DateTime? add_time_unit (DateTime date, TimeUnit unit, int amount) {
             switch (unit) {
                 case TimeUnit.SECOND:
                     return date.add_seconds (amount);
@@ -93,11 +100,11 @@ namespace Chrono {
                 case TimeUnit.WEEK:
                     return date.add_weeks (amount);
                 case TimeUnit.MONTH:
-                    return date.add_months (amount);
+                    return amount <= 12000 ? date.add_months (amount) : null;
                 case TimeUnit.QUARTER:
-                    return date.add_months (amount * 3);
+                    return amount <= 4000 ? date.add_months (amount * 3) : null;
                 case TimeUnit.YEAR:
-                    return date.add_years (amount);
+                    return amount <= 1000 ? date.add_years (amount) : null;
                 default:
                     return date;
             }

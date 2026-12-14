@@ -37,9 +37,9 @@ namespace Chrono {
             time_parser = new TimeParser ();
             
             try {
-                // Match: [date expression] at [time expression]
+                // Match separator " at " between date expression and time expression
                 combo_regex = new Regex (
-                    "(.+?)\\s+at\\s+(.+)",
+                    "\\s+at\\s+",
                     RegexCompileFlags.CASELESS
                 );
             } catch (Error e) {
@@ -52,46 +52,56 @@ namespace Chrono {
             if (!combo_regex.match (text, 0, out match)) {
                 return null;
             }
-            
-            string date_part = match.fetch (1).strip ();
-            string time_part = match.fetch (2).strip ();
-            
-            // Parse date part
-            ParseResult? date_result = casual_parser.parse (date_part);
-            if (date_result == null) {
-                date_result = month_parser.parse (date_part);
+
+            while (match.matches ()) {
+                int sep_start, sep_end;
+                if (match.fetch_pos (0, out sep_start, out sep_end)) {
+                    string before = text.substring (0, sep_start);
+                    string after = text.substring (sep_end);
+
+                    ParseResult? date_result = casual_parser.parse (before);
+                    if (date_result == null) {
+                        date_result = month_parser.parse (before);
+                    }
+
+                    if (date_result != null && date_result.date != null &&
+                        before.substring (date_result.end_index).strip () == "") {
+                        ParseResult? time_result = time_parser.parse (after);
+                        if (time_result != null && time_result.date != null &&
+                            after.substring (0, time_result.start_index).strip () == "") {
+                            var combined_date = new DateTime.local (
+                                date_result.date.get_year (),
+                                date_result.date.get_month (),
+                                date_result.date.get_day_of_month (),
+                                time_result.date.get_hour (),
+                                time_result.date.get_minute (),
+                                time_result.date.get_second ()
+                            );
+                            if (combined_date != null) {
+                                int start_pos = date_result.start_index;
+                                int end_pos = sep_end + time_result.end_index;
+                                var result = new ParseResult ();
+                                result.date = combined_date;
+                                result.has_explicit_time = true;
+                                result.start_index = start_pos;
+                                result.end_index = end_pos;
+                                result.matched_text = text.substring (start_pos, end_pos - start_pos);
+                                return result;
+                            }
+                        }
+                    }
+                }
+
+                try {
+                    if (!match.next ()) {
+                        break;
+                    }
+                } catch (Error e) {
+                    break;
+                }
             }
-            
-            if (date_result == null || date_result.date == null) {
-                return null;
-            }
-            
-            // Parse time part
-            ParseResult? time_result = time_parser.parse (time_part);
-            if (time_result == null || time_result.date == null) {
-                return null;
-            }
-            
-            // Combine date and time
-            var combined_date = new DateTime.local (
-                date_result.date.get_year (),
-                date_result.date.get_month (),
-                date_result.date.get_day_of_month (),
-                time_result.date.get_hour (),
-                time_result.date.get_minute (),
-                time_result.date.get_second ()
-            );
-            
-            var result = new ParseResult ();
-            result.date = combined_date;
-            
-            int start_pos, end_pos;
-            match.fetch_pos (0, out start_pos, out end_pos);
-            result.start_index = start_pos;
-            result.end_index = end_pos;
-            result.matched_text = match.fetch (0);
-            
-            return result;
+
+            return null;
         }
     }
 }

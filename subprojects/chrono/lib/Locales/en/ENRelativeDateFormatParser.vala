@@ -31,7 +31,7 @@ namespace Chrono {
         public ENRelativeDateFormatParser () {
             try {
                 relative_regex = new Regex (
-                    "(this|last|past|next|after\\s+this)\\s+(second|seconds|minute|minutes|hour|hours|day|days|week|weeks|month|months|quarter|quarters|year|years|s|sec|m|min|mins|h|hr|hrs|d|w|mo|mon|mos|qtr|y|yr)(?=\\W|$)",
+                    "\\b(this|last|past|next|after\\s+this)\\s+(second|seconds|minute|minutes|hour|hours|day|days|week|weeks|month|months|quarter|quarters|year|years|s|sec|m|min|mins|h|hr|hrs|d|w|mo|mon|mos|qtr|y|yr)(?=\\W|$)",
                     RegexCompileFlags.CASELESS
                 );
             } catch (Error e) {

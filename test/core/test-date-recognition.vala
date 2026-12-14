@@ -731,6 +731,45 @@ namespace Planify.Tests.DateRecognition {
         assert_cmpstr (Util.strip_detected_date_text (en_mom, r_en_mom.start_index, r_en_mom.end_index), CompareOperator.EQ, "Call from mom");
     }
 
+    void test_en_combo_boundaries_and_overflow_safety () {
+        var en = new Chrono.Core ("en");
+        var ru = new Chrono.Core ("ru");
+
+        // ENDateTimeComboParser must only strip the matched date+time span, preserving task title.
+        string combo1 = "Buy milk tomorrow at 3pm ";
+        var r1 = en.parse (combo1);
+        assert_nonnull (r1);
+        assert_nonnull (r1.date);
+        assert_cmpint (r1.date.get_hour (), CompareOperator.EQ, 15);
+        assert_cmpstr (r1.matched_text, CompareOperator.EQ, "tomorrow at 3pm");
+        assert_cmpstr (Util.strip_detected_date_text (combo1, r1.start_index, r1.end_index), CompareOperator.EQ, "Buy milk");
+
+        string combo2 = "Meet at office tomorrow at 3pm ";
+        var r2 = en.parse (combo2);
+        assert_nonnull (r2);
+        assert_nonnull (r2.date);
+        assert_cmpint (r2.date.get_hour (), CompareOperator.EQ, 15);
+        assert_cmpstr (r2.matched_text, CompareOperator.EQ, "tomorrow at 3pm");
+        assert_cmpstr (Util.strip_detected_date_text (combo2, r2.start_index, r2.end_index), CompareOperator.EQ, "Meet at office");
+
+        // Word boundaries prevent corrupting ordinary words.
+        assert_null (en.parse ("Pin 5 days "));
+        assert_null (en.parse ("Login 2 hours "));
+        assert_null (en.parse ("Walk in 5 miles "));
+        assert_null (en.parse ("Stay overnight "));
+        assert_null (en.parse ("Goodnight "));
+        assert_null (en.parse ("Blast day "));
+
+        // Valid expressions with boundaries still parse.
+        var valid_in = en.parse ("Call in 5 days ");
+        assert_nonnull (valid_in);
+        assert_cmpstr (Util.strip_detected_date_text ("Call in 5 days ", valid_in.start_index, valid_in.end_index), CompareOperator.EQ, "Call");
+
+        // Huge offsets must return null instead of crashing on DateTime overflow.
+        assert_null (ru.parse ("через 9999 лет"));
+        assert_null (en.parse ("in 9999 years"));
+    }
+
     public void register_tests () {
         Test.add_func ("/core/date_recognition/russian_month_and_stripping", test_russian_month_and_stripping);
         Test.add_func ("/core/date_recognition/russian_casual_relative_weekday_and_recurrence", test_russian_casual_relative_weekday_and_recurrence);
@@ -740,5 +779,6 @@ namespace Planify.Tests.DateRecognition {
         Test.add_func ("/core/date_recognition/russian_recurrence_variants_and_duedate", test_russian_recurrence_variants_and_duedate);
         Test.add_func ("/core/date_recognition/english_recurrence_and_bilingual_plurals", test_english_recurrence_and_bilingual_plurals);
         Test.add_func ("/core/date_recognition/step_by_step_and_start_date_recurrence", test_step_by_step_and_start_date_recurrence);
+        Test.add_func ("/core/date_recognition/en_combo_boundaries_and_overflow_safety", test_en_combo_boundaries_and_overflow_safety);
     }
 }

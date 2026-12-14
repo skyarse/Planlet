@@ -161,6 +161,15 @@ public class MarkdownProcessor : Object {
         return apply_matches (escaped_text, matches);
     }
 
+    public static bool is_safe_link_uri (string uri) {
+        string? scheme = GLib.Uri.parse_scheme (uri.strip ());
+        if (scheme == null) {
+            return false;
+        }
+        string lowered = scheme.down ();
+        return lowered == "http" || lowered == "https" || lowered == "mailto";
+    }
+
     private void collect_url_markdown_matches (string text, Gee.ArrayList<MarkupMatch ?> matches) {
         if (url_markdown_regex == null)return;
 
@@ -171,6 +180,9 @@ public class MarkdownProcessor : Object {
                 if (match_info.fetch_pos (0, out start_pos, out end_pos)) {
                     var link_text = match_info.fetch (1);
                     var link_url = match_info.fetch (2);
+                    if (!is_safe_link_uri (link_url)) {
+                        continue;
+                    }
                     var replacement = @"<a href=\"$link_url\">$link_text</a>";
 
                     matches.add (MarkupMatch (start_pos, end_pos, replacement, MarkupPriority.URL_MARKDOWN));
