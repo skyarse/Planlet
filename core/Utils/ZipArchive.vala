@@ -163,7 +163,7 @@ namespace Utils {
             return mem.steal_as_bytes ();
         }
 
-        private const int64 MAX_UNCOMPRESSED_ENTRY_SIZE = 256 * 1024 * 1024;
+        internal const int64 MAX_UNCOMPRESSED_ENTRY_SIZE = 256 * 1024 * 1024;
 
         internal static GLib.Bytes inflate_raw (uint8[] input, int64 max_size = MAX_UNCOMPRESSED_ENTRY_SIZE) throws Error {
             var mem_in = new GLib.MemoryInputStream.from_bytes (new GLib.Bytes (input));
