@@ -770,6 +770,47 @@ namespace Planify.Tests.DateRecognition {
         assert_null (en.parse ("in 9999 years"));
     }
 
+    void test_leap_day_and_days_left () {
+        var ru = new Chrono.Core ("ru");
+        var en = new Chrono.Core ("en");
+
+        // Feb 29 without an explicit year rolls forward to the next leap year.
+        var ru_leap = ru.parse ("29 февраля встреча");
+        assert_nonnull (ru_leap);
+        assert_nonnull (ru_leap.date);
+        assert_cmpint (ru_leap.date.get_month (), CompareOperator.EQ, 2);
+        assert_cmpint (ru_leap.date.get_day_of_month (), CompareOperator.EQ, 29);
+        assert_cmpint (ru_leap.date.get_year () % 4, CompareOperator.EQ, 0);
+
+        var slash_leap = ru.parse ("29/02 test");
+        assert_nonnull (slash_leap);
+        assert_nonnull (slash_leap.date);
+        assert_cmpint (slash_leap.date.get_month (), CompareOperator.EQ, 2);
+        assert_cmpint (slash_leap.date.get_day_of_month (), CompareOperator.EQ, 29);
+
+        var en_leap = en.parse ("Feb 29 meeting");
+        assert_nonnull (en_leap);
+        assert_nonnull (en_leap.date);
+        assert_cmpint (en_leap.date.get_month (), CompareOperator.EQ, 2);
+        assert_cmpint (en_leap.date.get_day_of_month (), CompareOperator.EQ, 29);
+
+        // Explicit non-leap year Feb 29 is invalid.
+        assert_null (ru.parse ("29 февраля 2027 "));
+
+        // days_left pluralizes overdue days using absolute value.
+        var now = new DateTime.now_local ();
+        string five_ago = Utils.Datetime.days_left (now.add_days (-5));
+        assert_true ("5" in five_ago);
+        assert_false ("5 day ago" == five_ago);
+
+        string one_ago = Utils.Datetime.days_left (now.add_days (-1));
+        assert_true ("1" in one_ago);
+
+        string five_left = Utils.Datetime.days_left (now.add_days (5));
+        assert_true ("5" in five_left);
+        assert_false ("5 day left" == five_left);
+    }
+
     public void register_tests () {
         Test.add_func ("/core/date_recognition/russian_month_and_stripping", test_russian_month_and_stripping);
         Test.add_func ("/core/date_recognition/russian_casual_relative_weekday_and_recurrence", test_russian_casual_relative_weekday_and_recurrence);
@@ -780,5 +821,6 @@ namespace Planify.Tests.DateRecognition {
         Test.add_func ("/core/date_recognition/english_recurrence_and_bilingual_plurals", test_english_recurrence_and_bilingual_plurals);
         Test.add_func ("/core/date_recognition/step_by_step_and_start_date_recurrence", test_step_by_step_and_start_date_recurrence);
         Test.add_func ("/core/date_recognition/en_combo_boundaries_and_overflow_safety", test_en_combo_boundaries_and_overflow_safety);
+        Test.add_func ("/core/date_recognition/leap_day_and_days_left", test_leap_day_and_days_left);
     }
 }

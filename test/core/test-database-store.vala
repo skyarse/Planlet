@@ -729,6 +729,56 @@ void test_hidden_source_and_orphan_visibility () {
     store.delete_item (orphan);
 }
 
+void test_checked_trigger_and_ical_url_index () {
+    var store = Services.Store.instance ();
+    var db = Services.Database.get_default ();
+
+    var src = new Objects.Source ();
+    src.id = "src-ical-idx";
+    src.source_type = SourceType.CALDAV;
+    src.display_name = "CalDAV Idx";
+    src.is_visible = true;
+    var caldav_data = new Objects.SourceCalDAVData ();
+    caldav_data.server_url = "https://dav.example.test";
+    caldav_data.username = "u";
+    caldav_data.password = "p";
+    src.data = caldav_data;
+    store.insert_source (src);
+
+    var proj = new Objects.Project ();
+    proj.id = "proj-ical-idx";
+    proj.name = "Indexed";
+    proj.source_id = src.id;
+    store.insert_project (proj);
+
+    var item = new Objects.Item ();
+    item.id = "item-ical-idx";
+    item.project_id = proj.id;
+    item.content = "Check trigger and URL index";
+    item.extra_data = Util.generate_extra_data ("https://dav.example.test/cal/item-1.ics", "\"etag-1\"", "");
+    store.insert_item (item);
+
+    // O(1) canonical URL lookup hits immediately and removes on delete.
+    var found = store.get_item_by_ical_url ("https://dav.example.test/cal/item-1.ics");
+    assert_nonnull (found);
+    assert_cmpstr (found.id, CompareOperator.EQ, item.id);
+
+    // Completing the item fires after_update_checked_item trigger into OEvents.
+    item.checked = true;
+    store.complete_item (item, false);
+    var events = db.get_events_by_item (item.id, 0, 1);
+    bool saw_checked_event = false;
+    foreach (var ev in events) {
+        if (ev.object_key == ObjectEventKeyType.CHECKED) {
+            saw_checked_event = true;
+        }
+    }
+    assert_true (saw_checked_event);
+
+    store.delete_item (item);
+    assert_null (store.get_item_by_ical_url ("https://dav.example.test/cal/item-1.ics"));
+}
+
 int main (string[] args) {
     try {
         test_tmp_root = DirUtils.make_tmp ("planlet-db-test-XXXXXX");
@@ -760,6 +810,7 @@ int main (string[] args) {
     Test.add_func ("/core/db/recurrence_from_completion_and_reset", test_recurrence_from_completion_and_reset);
     Test.add_func ("/core/db/import_labeled_item_and_offline_queue_revision", test_import_labeled_item_and_offline_queue_revision);
     Test.add_func ("/core/db/hidden_source_and_orphan_visibility", test_hidden_source_and_orphan_visibility);
+    Test.add_func ("/core/db/checked_trigger_and_ical_url_index", test_checked_trigger_and_ical_url_index);
 
     return Test.run ();
 }
