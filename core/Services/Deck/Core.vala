@@ -69,6 +69,8 @@ public class Services.Deck.Core : GLib.Object {
         try {
             var boards = yield client.get_boards ();
 
+            var boards_to_sync = new Gee.HashMap<int, Objects.Project> ();
+
             boards.foreach_element ((array, index, node) => {
                 var board = node.get_object ();
                 if (board.get_int_member ("deletedAt") > 0) return;
@@ -105,9 +107,12 @@ public class Services.Deck.Core : GLib.Object {
                     }
                 }
 
-                // Sync stacks for this board
-                sync_stacks.begin (client, source, project, board_id);
+                boards_to_sync[board_id] = project;
             });
+
+            foreach (var entry in boards_to_sync.entries) {
+                yield sync_stacks (client, source, entry.value, entry.key);
+            }
 
             // Delete local projects whose boards no longer exist on server
             var server_board_ids = new Gee.HashSet<int> ();

@@ -75,14 +75,17 @@ public class Utils.Datetime {
     
     public static string days_left (GLib.DateTime datetime, bool show_today = false) {
         string return_value = "";
-        var days = datetime.difference (new GLib.DateTime.now_local ()) / TimeSpan.DAY;
+        var today = get_date_only (new GLib.DateTime.now_local ());
+        var target = get_date_only (datetime);
+        var days = target.difference (today) / TimeSpan.DAY;
 
-        if (is_today (datetime)) {
+        if (days == 0) {
             return_value = show_today ? _("Today") : "";
-        } else if (is_overdue (datetime)) {
-            return_value = _("%s %s ago").printf ((days * -1).to_string (), days > 1 ? _("days") : _("day"));
+        } else if (days < 0) {
+            int64 abs_days = -days;
+            return_value = _("%s %s ago").printf (abs_days.to_string (), abs_days > 1 ? _("days") : _("day"));
         } else {
-            return_value = _("%s %s left").printf ((days + 1).to_string (), days > 1 ? _("days") : _("day"));
+            return_value = _("%s %s left").printf (days.to_string (), days > 1 ? _("days") : _("day"));
         }
 
         return return_value;
@@ -820,6 +823,10 @@ public class Utils.Datetime {
     // "15 Dec"), as opposed to month before day (e.g. en_US "Dec 15"). Read once
     // from the locale's short date format (LC_TIME) and cached.
     private static int _day_first = -1; // -1 unknown, 0 month-first, 1 day-first
+    public static void reset_locale_cache () {
+        _day_first = -1;
+    }
+
     private static bool locale_day_before_month () {
         if (_day_first == -1) {
             _day_first = 0; // default to month-first if it can't be determined

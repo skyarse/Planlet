@@ -359,6 +359,13 @@ public class Services.CalDAV.WebDAVResponse : Object {
 
     private void parse_status () {
         foreach (var s in element.get_elements_by_tag_name ("status")) {
+            // Only a direct child <status> of <response> describes the resource itself;
+            // a <status> inside <propstat> only describes a requested property.
+            // Compare parent node_name rather than wrapper object identity (GXml.XNode creates fresh wrappers).
+            if (s.parent_node != null && s.parent_node.node_name != null &&
+                s.parent_node.node_name.down ().has_suffix ("propstat")) {
+                continue;
+            }
             if (s.text_content == null) {
                 continue;
             }

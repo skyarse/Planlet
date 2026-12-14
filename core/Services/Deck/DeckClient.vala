@@ -233,7 +233,7 @@ public class Services.Deck.DeckClient : Object {
         return yield send_object_request ("POST", "/boards/%d/stacks/%d/cards".printf (board_id, stack_id), body);
     }
 
-    public async void update_card (int board_id, int stack_id, int card_id, string title, string description = "", string? duedate = null, bool archived = false, int order = 0) throws GLib.Error {
+    public async void update_card (int board_id, int stack_id, int card_id, string title, string description = "", string? duedate = null, bool done = false, int order = 0, bool archived = false) throws GLib.Error {
         var builder = new Json.Builder ();
         builder.begin_object ();
         builder.set_member_name ("id"); builder.add_int_value (card_id);
@@ -243,6 +243,11 @@ public class Services.Deck.DeckClient : Object {
         builder.set_member_name ("type"); builder.add_string_value ("plain");
         builder.set_member_name ("order"); builder.add_int_value (order);
         builder.set_member_name ("archived"); builder.add_boolean_value (archived);
+        if (done) {
+            builder.set_member_name ("done"); builder.add_string_value (new GLib.DateTime.now_utc ().format_iso8601 ());
+        } else {
+            builder.set_member_name ("done"); builder.add_null_value ();
+        }
         if (duedate != null) {
             builder.set_member_name ("duedate"); builder.add_string_value (duedate);
         } else {

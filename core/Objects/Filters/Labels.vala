@@ -36,35 +36,56 @@ public class Objects.Filters.Labels : Objects.BaseObject {
         view_id = "labels";
         color = Services.Settings.get_default ().settings.get_boolean ("dark-mode") ? "#cdab8f" : "#986a44";
 
-        Services.Store.instance ().label_added.connect (() => {
+        var store = Services.Store.instance ();
+        store.label_added.connect (() => {
             count_update ();
         });
 
-        Services.Store.instance ().label_deleted.connect (() => {
+        store.label_deleted.connect (() => {
             count_update ();
         });
 
-        Services.Store.instance ().label_updated.connect (() => {
+        store.label_updated.connect (() => {
             count_update ();
         });
 
-        Services.Store.instance ().item_added.connect (() => {
+        store.item_added.connect (() => {
             count_update ();
         });
 
-        Services.Store.instance ().item_deleted.connect (() => {
+        store.item_deleted.connect (() => {
             count_update ();
         });
 
-        Services.Store.instance ().item_archived.connect (() => {
+        store.item_archived.connect (() => {
             count_update ();
         });
 
-        Services.Store.instance ().item_unarchived.connect ((item) => {
+        store.item_unarchived.connect ((item) => {
             count_update ();
         });
 
-        Services.Store.instance ().item_updated.connect (() => {
+        store.item_updated.connect (() => {
+            count_update ();
+        });
+
+        store.project_deleted.connect (() => {
+            count_update ();
+        });
+
+        store.project_archived.connect (() => {
+            count_update ();
+        });
+
+        store.project_unarchived.connect (() => {
+            count_update ();
+        });
+
+        store.source_updated.connect (() => {
+            count_update ();
+        });
+
+        store.source_deleted.connect (() => {
             count_update ();
         });
     }

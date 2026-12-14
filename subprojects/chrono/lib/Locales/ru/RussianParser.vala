@@ -578,6 +578,18 @@ namespace Chrono {
             }
 
             DateTime? date = new DateTime.local (year, month, day, hour, minute, 0);
+            if (!explicit_year && month == 2 && day == 29) {
+                int candidate_year = year;
+                while (candidate_year <= now.get_year () + 8) {
+                    date = new DateTime.local (candidate_year, 2, 29, hour, minute, 0);
+                    if (date != null && date.compare (today_start) >= 0) {
+                        return date;
+                    }
+                    candidate_year++;
+                }
+                return null;
+            }
+
             if (date == null) {
                 return null;
             }

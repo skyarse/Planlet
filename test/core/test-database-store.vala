@@ -482,6 +482,303 @@ void test_zip_archive_rejects_overflow_offsets () {
     assert_true (threw);
 }
 
+void test_labels_unique_per_source_and_get_item_by_id () {
+    var db = Services.Database.get_default ();
+    var store = Services.Store.instance ();
+
+    // Same label name in two different sources must both persist.
+    var lbl_local = new Objects.Label ();
+    lbl_local.id = "lbl-shared-local";
+    lbl_local.name = "SharedTag";
+    lbl_local.source_id = SourceType.LOCAL.to_string ();
+    store.insert_label (lbl_local);
+
+    var lbl_caldav = new Objects.Label ();
+    lbl_caldav.id = "lbl-shared-caldav";
+    lbl_caldav.name = "SharedTag";
+    lbl_caldav.source_id = "caldav-source-a";
+    store.insert_label (lbl_caldav);
+
+    // Duplicate (name, source_id) must be rejected without caching a phantom label.
+    var lbl_dup = new Objects.Label ();
+    lbl_dup.id = "lbl-shared-dup";
+    lbl_dup.name = "SharedTag";
+    lbl_dup.source_id = SourceType.LOCAL.to_string ();
+    assert_false (db.insert_label (lbl_dup));
+
+    store.reset_cache ();
+    assert_nonnull (store.get_label (lbl_local.id));
+    assert_nonnull (store.get_label (lbl_caldav.id));
+    assert_null (store.get_label (lbl_dup.id));
+
+    // Non-existent item ID must return null rather than an empty Objects.Item.
+    assert_null (db.get_item_by_id ("definitely-missing-item-id"));
+}
+
+void test_recurrence_from_completion_and_reset () {
+    Util.get_default ().create_local_source ();
+    var store = Services.Store.instance ();
+
+    var proj = new Objects.Project ();
+    proj.id = "proj-recur-comp";
+    proj.name = "Recurrence";
+    proj.source_id = SourceType.LOCAL.to_string ();
+    store.insert_project (proj);
+
+    var item = new Objects.Item ();
+    item.id = "item-recur-comp";
+    item.project_id = proj.id;
+    item.content = "Water plants";
+    store.insert_item (item);
+
+    var due = new Objects.DueDate ();
+    due.date = "2026-12-20T09:00:00";
+    due.is_recurring = true;
+    due.recurrency_type = RecurrencyType.EVERY_DAY;
+    due.recurrency_interval = 3;
+    due.recurrency_from_completion = true;
+    due.recurrency_last_day_of_month = true;
+    due.recurrency_count = 5;
+    due.recurrency_end = "2027-01-31";
+    due.recurrency_weeks = "1,3,5";
+
+    item.update_due (due);
+    assert_true (item.due.recurrency_from_completion);
+    assert_true (item.due.recurrency_last_day_of_month);
+
+    store.reset_cache ();
+    var reloaded = store.get_item (item.id);
+    assert_nonnull (reloaded);
+    assert_true (reloaded.due.recurrency_from_completion);
+    assert_true (reloaded.due.recurrency_last_day_of_month);
+
+    // DueDate.reset () must clear all recurrence fields cleanly.
+    due.reset ();
+    assert_false (due.is_recurring);
+    assert_false (due.recurrency_from_completion);
+    assert_false (due.recurrency_last_day_of_month);
+    assert_cmpint (due.recurrency_count, CompareOperator.EQ, 0);
+    assert_cmpstr (due.recurrency_end, CompareOperator.EQ, "");
+    assert_cmpstr (due.recurrency_weeks, CompareOperator.EQ, "");
+}
+
+void test_import_labeled_item_and_offline_queue_revision () {
+    var db = Services.Database.get_default ();
+    var store = Services.Store.instance ();
+
+    // Item.from_import_json must resolve labels from provided list even when Store has no matching project,
+    // and empty due strings must not crash.
+    var imported_labels = new Gee.ArrayList<Objects.Label> ();
+    var lbl = new Objects.Label ();
+    lbl.id = "lbl-imp-1";
+    lbl.name = "Important";
+    lbl.source_id = "local";
+    imported_labels.add (lbl);
+
+    string item_json = """{
+        "id": "item-imp-1",
+        "content": "Restored task",
+        "description": "",
+        "added_at": "2026-12-01",
+        "completed_at": "",
+        "updated_at": "",
+        "section_id": "",
+        "project_id": "non-existent-pre-restore-project",
+        "parent_id": "",
+        "priority": 1,
+        "child_order": 0,
+        "checked": false,
+        "is_deleted": false,
+        "day_order": 0,
+        "due": "",
+        "collapsed": false,
+        "pinned": false,
+        "labels": ["Important", "MissingLabel"]
+    }""";
+    var parser = new Json.Parser ();
+    try {
+        parser.load_from_data (item_json);
+    } catch (Error e) {
+        assert_not_reached ();
+    }
+    var restored_item = new Objects.Item.from_import_json (parser.get_root (), imported_labels, "local");
+    assert_cmpint (restored_item.labels.size, CompareOperator.EQ, 1);
+    assert_cmpstr (restored_item.labels[0].id, CompareOperator.EQ, "lbl-imp-1");
+
+    // OfflineQueue: editing a moved item must keep caldav:move + dest_project_id and advance revision.
+    var proj_a = new Objects.Project ();
+    proj_a.id = "proj-oq-a";
+    proj_a.name = "OQ A";
+    proj_a.source_id = "caldav-oq";
+    store.insert_project (proj_a);
+
+    var oq_item = new Objects.Item ();
+    oq_item.id = "item-oq-1";
+    oq_item.project_id = proj_a.id;
+    oq_item.content = "Initial";
+    store.insert_item (oq_item);
+
+    var oq = Services.CalDAV.OfflineQueue.get_default ();
+    oq.enqueue_move (oq_item, "proj-oq-dest", "", "etag-1");
+    var q_before = db.get_all_queue ("caldav-oq");
+    assert_cmpint (q_before.size, CompareOperator.EQ, 1);
+    string first_rev = q_before[0].temp_id;
+    assert_true (first_rev != "");
+
+    oq_item.content = "Edited after move";
+    oq.enqueue_update (oq_item, "", "etag-1", false);
+    var q_after = db.get_all_queue ("caldav-oq");
+    assert_cmpint (q_after.size, CompareOperator.EQ, 1);
+    assert_cmpstr (q_after[0].query, CompareOperator.EQ, "caldav:move");
+    assert_true (q_after[0].args.contains ("proj-oq-dest"));
+    assert_cmpstr (q_after[0].temp_id, CompareOperator.NE, first_rev);
+
+    // Stale revision must NOT remove the newer queued update.
+    db.remove_queue_if_revision (q_after[0].uuid, first_rev);
+    assert_cmpint (db.get_all_queue ("caldav-oq").size, CompareOperator.EQ, 1);
+
+    // Matching revision removes it cleanly.
+    db.remove_queue_if_revision (q_after[0].uuid, q_after[0].temp_id);
+    assert_cmpint (db.get_all_queue ("caldav-oq").size, CompareOperator.EQ, 0);
+}
+
+void test_hidden_source_and_orphan_visibility () {
+    var store = Services.Store.instance ();
+    var all_items = Objects.Filters.AllItems.get_default ();
+    var labels_filter = Objects.Filters.Labels.get_default ();
+    var completed_filter = Objects.Filters.Completed.get_default ();
+
+    var hidden_src = new Objects.Source ();
+    hidden_src.id = "src-hidden-vis";
+    hidden_src.source_type = SourceType.LOCAL;
+    hidden_src.display_name = "Hidden Local";
+    hidden_src.is_visible = false;
+    store.insert_source (hidden_src);
+
+    var hidden_proj = new Objects.Project ();
+    hidden_proj.id = "proj-hidden-vis";
+    hidden_proj.name = "Meet Planlet";
+    hidden_proj.source_id = hidden_src.id;
+    store.insert_project (hidden_proj);
+
+    var hidden_lbl = new Objects.Label ();
+    hidden_lbl.id = "lbl-hidden-vis";
+    hidden_lbl.name = "HiddenTag";
+    hidden_lbl.source_id = hidden_src.id;
+    store.insert_label (hidden_lbl);
+
+    all_items.count_update ();
+    labels_filter.count_update ();
+    completed_filter.count_update ();
+    int base_all = all_items.item_count;
+    int base_labels = labels_filter.item_count;
+    int base_completed = completed_filter.item_count;
+
+    var hidden_item = new Objects.Item ();
+    hidden_item.id = "item-hidden-vis-1";
+    hidden_item.project_id = hidden_proj.id;
+    hidden_item.content = "Hidden tutorial task xyzzy";
+    hidden_item.pinned = true;
+    hidden_item.labels.add (hidden_lbl);
+    store.insert_item (hidden_item);
+
+    var hidden_done = new Objects.Item ();
+    hidden_done.id = "item-hidden-vis-done";
+    hidden_done.project_id = hidden_proj.id;
+    hidden_done.content = "Hidden completed task";
+    hidden_done.checked = true;
+    store.insert_item (hidden_done);
+
+    // Hidden source items must not pollute global filters, counts, or search.
+    assert_false (store.is_item_visible (hidden_item));
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels);
+    assert_cmpint (completed_filter.item_count, CompareOperator.EQ, base_completed);
+    assert_cmpint (store.get_all_items_by_search ("xyzzy").size, CompareOperator.EQ, 0);
+    assert_cmpint (store.get_all_projects_by_search ("Meet Planlet").size, CompareOperator.EQ, 0);
+
+    // Making the source visible updates global filter counts immediately via source_updated.
+    hidden_src.is_visible = true;
+    store.update_source (hidden_src);
+    assert_true (store.is_item_visible (hidden_item));
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all + 1);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels + 1);
+    assert_cmpint (completed_filter.item_count, CompareOperator.EQ, base_completed + 1);
+    assert_cmpint (store.get_all_items_by_search ("xyzzy").size, CompareOperator.EQ, 1);
+
+    // Hiding the source again removes them from counts and search immediately.
+    hidden_src.is_visible = false;
+    store.update_source (hidden_src);
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels);
+    assert_cmpint (completed_filter.item_count, CompareOperator.EQ, base_completed);
+    assert_cmpint (store.get_all_items_by_search ("xyzzy").size, CompareOperator.EQ, 0);
+
+    // Orphaned item (project_id does not exist in Store) is also excluded and does not crash filters.
+    var orphan = new Objects.Item ();
+    orphan.id = "item-orphan-vis";
+    orphan.project_id = "proj-does-not-exist";
+    orphan.content = "Orphan ghost task qqqq";
+    orphan.labels.add (hidden_lbl);
+    store.insert_item (orphan);
+
+    assert_false (store.is_item_visible (orphan));
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels);
+    assert_cmpint (store.get_all_items_by_search ("qqqq").size, CompareOperator.EQ, 0);
+    store.delete_item (orphan);
+}
+
+void test_checked_trigger_and_ical_url_index () {
+    var store = Services.Store.instance ();
+    var db = Services.Database.get_default ();
+
+    var src = new Objects.Source ();
+    src.id = "src-ical-idx";
+    src.source_type = SourceType.CALDAV;
+    src.display_name = "CalDAV Idx";
+    src.is_visible = true;
+    var caldav_data = new Objects.SourceCalDAVData ();
+    caldav_data.server_url = "https://dav.example.test";
+    caldav_data.username = "u";
+    caldav_data.password = "p";
+    src.data = caldav_data;
+    store.insert_source (src);
+
+    var proj = new Objects.Project ();
+    proj.id = "proj-ical-idx";
+    proj.name = "Indexed";
+    proj.source_id = src.id;
+    store.insert_project (proj);
+
+    var item = new Objects.Item ();
+    item.id = "item-ical-idx";
+    item.project_id = proj.id;
+    item.content = "Check trigger and URL index";
+    item.extra_data = Util.generate_extra_data ("https://dav.example.test/cal/item-1.ics", "\"etag-1\"", "");
+    store.insert_item (item);
+
+    // O(1) canonical URL lookup hits immediately and removes on delete.
+    var found = store.get_item_by_ical_url ("https://dav.example.test/cal/item-1.ics");
+    assert_nonnull (found);
+    assert_cmpstr (found.id, CompareOperator.EQ, item.id);
+
+    // Completing the item fires after_update_checked_item trigger into OEvents.
+    item.checked = true;
+    store.complete_item (item, false);
+    var events = db.get_events_by_item (item.id, 0, 1);
+    bool saw_checked_event = false;
+    foreach (var ev in events) {
+        if (ev.object_key == ObjectEventKeyType.CHECKED) {
+            saw_checked_event = true;
+        }
+    }
+    assert_true (saw_checked_event);
+
+    store.delete_item (item);
+    assert_null (store.get_item_by_ical_url ("https://dav.example.test/cal/item-1.ics"));
+}
+
 int main (string[] args) {
     try {
         test_tmp_root = DirUtils.make_tmp ("planlet-db-test-XXXXXX");
@@ -509,6 +806,11 @@ int main (string[] args) {
     Test.add_func ("/core/db/dated_pages_project_fallback", test_dated_pages_project_fallback);
     Test.add_func ("/core/db/subtask_uncheck_preserves_siblings", test_subtask_uncheck_preserves_siblings);
     Test.add_func ("/core/db/zip_archive_rejects_overflow_offsets", test_zip_archive_rejects_overflow_offsets);
+    Test.add_func ("/core/db/labels_unique_per_source_and_get_item_by_id", test_labels_unique_per_source_and_get_item_by_id);
+    Test.add_func ("/core/db/recurrence_from_completion_and_reset", test_recurrence_from_completion_and_reset);
+    Test.add_func ("/core/db/import_labeled_item_and_offline_queue_revision", test_import_labeled_item_and_offline_queue_revision);
+    Test.add_func ("/core/db/hidden_source_and_orphan_visibility", test_hidden_source_and_orphan_visibility);
+    Test.add_func ("/core/db/checked_trigger_and_ical_url_index", test_checked_trigger_and_ical_url_index);
 
     return Test.run ();
 }

@@ -211,8 +211,6 @@ public class Dialogs.Preferences.Pages.CalDAVSetup : Dialogs.Preferences.Pages.B
 
         destroy.connect (() => {
             clean_up ();
-            // Ensure cleanup on dialog destruction
-            Services.CalDAV.Core.get_default ().clear ();
         });
     }
 
@@ -249,8 +247,6 @@ public class Dialogs.Preferences.Pages.CalDAVSetup : Dialogs.Preferences.Pages.B
         signal_map[cancel_button.clicked.connect (() => {
             Services.LogService.get_default ().info ("CalDAVSetup", "Login cancelled by user");
             cancellable.cancel ();
-            // Clean up any ongoing operations
-            Services.CalDAV.Core.get_default ().clear ();
         })] = cancel_button;
 
         do_login.begin (cancellable);

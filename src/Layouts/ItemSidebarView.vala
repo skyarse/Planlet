@@ -52,6 +52,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
 #if WITH_LIBSPELLING
     private Spelling.TextBufferAdapter? content_spelling_adapter = null;
     private uint content_spelling_idle_id = 0;
+    private ulong spell_settings_handler = 0;
 #endif
 
     public string update_id { get; set; }
@@ -132,8 +133,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
 
 #if WITH_LIBSPELLING
         var spell_settings = Services.Settings.get_default ().settings;
-        ulong spell_handler = spell_settings.changed["spell-checking-enabled"].connect (on_content_spell_changed);
-        signals_map[spell_handler] = spell_settings;
+        spell_settings_handler = spell_settings.changed["spell-checking-enabled"].connect (on_content_spell_changed);
         if (spell_settings.get_boolean ("spell-checking-enabled")) {
             schedule_content_spelling_init ();
         }
@@ -412,13 +412,28 @@ public class Layouts.ItemSidebarView : Adw.Bin {
         }
 
         signals_map.clear ();
-#if WITH_LIBSPELLING
-        content_spelling_adapter = null;
-#endif
         subitems.clean_up ();
         attachments.clean_up ();
         destroy_markdown_signals ();
         destroy_markdown_editor ();
+    }
+
+    public override void dispose () {
+#if WITH_LIBSPELLING
+        if (content_spelling_idle_id != 0) {
+            GLib.Source.remove (content_spelling_idle_id);
+            content_spelling_idle_id = 0;
+        }
+        if (spell_settings_handler != 0) {
+            var spell_settings = Services.Settings.get_default ().settings;
+            if (GLib.SignalHandler.is_connected (spell_settings, spell_settings_handler)) {
+                spell_settings.disconnect (spell_settings_handler);
+            }
+            spell_settings_handler = 0;
+        }
+        content_spelling_adapter = null;
+#endif
+        base.dispose ();
     }
 
     public void update_request () {

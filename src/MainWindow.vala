@@ -96,6 +96,10 @@ public class MainWindow : Adw.ApplicationWindow {
             }
         }
         global_signals.clear ();
+        if (action_manager != null) {
+            action_manager.clean_up ();
+            action_manager = null;
+        }
         if (item_sidebar_view != null) {
             item_sidebar_view.clean_up ();
             item_sidebar_view = null;
@@ -627,6 +631,62 @@ public class MainWindow : Adw.ApplicationWindow {
 
             foreach (Objects.Reminder reminder in reminders) {
                 item.add_reminder_events (reminder);
+            }
+        }));
+
+        track_signal (Services.DBusServer.get_default (), Services.DBusServer.get_default ().item_updated.connect ((id) => {
+            Objects.Item? fresh = Services.Database.get_default ().get_item_by_id (id);
+            if (fresh == null) {
+                return;
+            }
+
+            var store = Services.Store.instance ();
+            Objects.Item? existing = store.get_item (id);
+            if (existing == null) {
+                store.insert_item (fresh, true, false);
+                return;
+            }
+
+            string old_project_id = existing.project_id;
+            string old_section_id = existing.section_id;
+            string old_parent_id = existing.parent_id;
+            bool old_checked = existing.checked;
+            bool old_pinned = existing.pinned;
+
+            existing.content = fresh.content;
+            existing.description = fresh.description;
+            existing.due.update_from_json (Services.Database.get_default ().get_due_parameter (fresh.due.to_string ()));
+            existing.priority = fresh.priority;
+            existing.checked = fresh.checked;
+            existing.completed_at = fresh.completed_at;
+            existing.updated_at = fresh.updated_at;
+            existing.pinned = fresh.pinned;
+            existing.labels = fresh.labels;
+            existing.deadline_date = fresh.deadline_date;
+            existing.project_id = fresh.project_id;
+            existing.section_id = fresh.section_id;
+            existing.parent_id = fresh.parent_id;
+            existing.extra_data = fresh.extra_data;
+
+            if (old_project_id != existing.project_id) {
+                store.clear_project_cache (old_project_id);
+                store.clear_project_cache (existing.project_id);
+            }
+
+            if (old_pinned != existing.pinned) {
+                store.item_pin_change (existing);
+                existing.pin_updated ();
+            }
+
+            existing.updated ("");
+            store.item_updated (existing, "");
+
+            if (old_project_id != existing.project_id || old_section_id != existing.section_id || old_parent_id != existing.parent_id) {
+                Services.EventBus.get_default ().item_moved (existing, old_project_id, old_section_id, old_parent_id);
+            }
+
+            if (old_checked != existing.checked) {
+                Services.EventBus.get_default ().checked_toggled (existing, old_checked);
             }
         }));
 

@@ -36,6 +36,7 @@ public class Services.ProductivityService : Object {
     public int daily_goal { get; private set; default = 0; }
     public int weekly_goal { get; private set; default = 0; }
     public bool use_dynamic { get; private set; default = false; }
+    private uint recalc_idle_id = 0;
 
     public double daily_progress {
         get { return daily_goal > 0 ? (double) completed_today / daily_goal : 0.0; }
@@ -46,23 +47,42 @@ public class Services.ProductivityService : Object {
     }
 
     construct {
-        Services.Store.instance ().item_added.connect ((item, _) => { recalculate (); });
-        Services.Store.instance ().item_deleted.connect ((item) => { recalculate (); });
-        Services.Store.instance ().item_archived.connect ((item) => { recalculate (); });
-        Services.Store.instance ().item_unarchived.connect ((item) => { recalculate (); });
-        Services.Store.instance ().item_updated.connect ((item, _) => { recalculate (); });
-        Services.Store.instance ().project_updated.connect ((project) => { recalculate (); });
+        var store = Services.Store.instance ();
+        store.item_added.connect ((item, _) => { schedule_recalculate (); });
+        store.item_deleted.connect ((item) => { schedule_recalculate (); });
+        store.item_archived.connect ((item) => { schedule_recalculate (); });
+        store.item_unarchived.connect ((item) => { schedule_recalculate (); });
+        store.item_updated.connect ((item, _) => { schedule_recalculate (); });
+        store.project_updated.connect ((project) => { schedule_recalculate (); });
+        store.source_updated.connect ((source) => { schedule_recalculate (); });
+        store.source_deleted.connect ((source) => { schedule_recalculate (); });
 
-        Services.EventBus.get_default ().checked_toggled.connect ((item, _) => { recalculate (); });
+        Services.EventBus.get_default ().checked_toggled.connect ((item, _) => { schedule_recalculate (); });
 
         var settings = Services.Settings.get_default ().settings;
-        settings.changed["daily-task-goal"].connect (recalculate);
-        settings.changed["weekly-task-goal"].connect (recalculate);
-        settings.changed["use-dynamic-goal"].connect (recalculate);
-        settings.changed["start-week"].connect (recalculate);
+        settings.changed["daily-task-goal"].connect (schedule_recalculate);
+        settings.changed["weekly-task-goal"].connect (schedule_recalculate);
+        settings.changed["use-dynamic-goal"].connect (schedule_recalculate);
+        settings.changed["start-week"].connect (schedule_recalculate);
+    }
+
+    private void schedule_recalculate () {
+        if (recalc_idle_id != 0) {
+            return;
+        }
+
+        recalc_idle_id = Idle.add (() => {
+            recalc_idle_id = 0;
+            recalculate ();
+            return GLib.Source.REMOVE;
+        });
     }
 
     public void recalculate () {
+        if (recalc_idle_id != 0) {
+            GLib.Source.remove (recalc_idle_id);
+            recalc_idle_id = 0;
+        }
         var now = new GLib.DateTime.now_local ();
         var today = Utils.Datetime.get_date_only (now);
 
@@ -74,8 +94,9 @@ public class Services.ProductivityService : Object {
         int c_week = 0;
         int c_month = 0;
 
-        foreach (Objects.Item item in Services.Store.instance ().items) {
-            if (!item.checked || item.completed_at == "" || item.was_archived ()) continue;
+        var store = Services.Store.instance ();
+        foreach (Objects.Item item in store.items) {
+            if (!item.checked || item.completed_at == "" || !store.is_item_visible (item)) continue;
 
             var completed_date = Utils.Datetime.get_date_from_string (item.completed_at);
             if (completed_date == null) continue;

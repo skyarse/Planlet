@@ -180,7 +180,7 @@ public class Services.Database : GLib.Object {
         table_columns["Sources"].add ("data");
     }
 
-    public void init_database () {
+    public void init_database (bool emit_opened = true) {
         string data_dir = Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet");
         DirUtils.create_with_parents (data_dir, 0700);
         db_path = Path.build_filename (data_dir, "database.db");
@@ -196,7 +196,73 @@ public class Services.Database : GLib.Object {
         create_triggers ();
         patch_database ();
         is_opened = true;
-        opened ();
+        if (emit_opened) {
+            opened ();
+        }
+    }
+
+    public bool begin_transaction () {
+        if (db == null) return false;
+        if (db.exec ("BEGIN IMMEDIATE;", null, out errormsg) != Sqlite.OK) {
+            warning ("Failed to begin transaction: %s", errormsg);
+            return false;
+        }
+        return true;
+    }
+
+    public bool commit_transaction () {
+        if (db == null) return false;
+        if (db.exec ("COMMIT;", null, out errormsg) != Sqlite.OK) {
+            warning ("Failed to commit transaction: %s", errormsg);
+            return false;
+        }
+        return true;
+    }
+
+    public void rollback_transaction () {
+        if (db == null) return;
+        db.exec ("ROLLBACK;", null, null);
+    }
+
+    public bool snapshot_database_file (string dest_path) {
+        if (db != null) {
+            db.exec ("PRAGMA wal_checkpoint(TRUNCATE);", null, out errormsg);
+        }
+        string src_path = db_path != null && db_path.length > 0
+            ? db_path
+            : Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet", "database.db");
+        File src = File.new_for_path (src_path);
+        if (!src.query_exists ()) {
+            return false;
+        }
+        try {
+            File dest = File.new_for_path (dest_path);
+            src.copy (dest, FileCopyFlags.OVERWRITE, null, null);
+            return true;
+        } catch (Error e) {
+            warning ("Failed to snapshot database: %s", e.message);
+            return false;
+        }
+    }
+
+    public bool restore_database_file (string src_path) {
+        File src = File.new_for_path (src_path);
+        if (!src.query_exists ()) {
+            return false;
+        }
+        clear_database ();
+        string dest_path = db_path != null && db_path.length > 0
+            ? db_path
+            : Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet", "database.db");
+        try {
+            File dest = File.new_for_path (dest_path);
+            src.copy (dest, FileCopyFlags.OVERWRITE, null, null);
+            init_database (false);
+            return is_opened;
+        } catch (Error e) {
+            warning ("Failed to restore database snapshot: %s", e.message);
+            return false;
+        }
     }
 
     private void create_tables () {
@@ -210,7 +276,7 @@ public class Services.Database : GLib.Object {
                 is_favorite     INTEGER,
                 backend_type    TEXT,
                 source_id       TEXT,
-                CONSTRAINT unique_label UNIQUE (name)
+                CONSTRAINT unique_label UNIQUE (name, source_id)
             );
         """;
 
@@ -558,6 +624,10 @@ public class Services.Database : GLib.Object {
             END;
         """;
 
+        if (db.exec (sql, null, out errormsg) != Sqlite.OK) {
+            warning (errormsg);
+        }
+
         sql = """
             CREATE TRIGGER IF NOT EXISTS after_update_section_item
             AFTER UPDATE ON Items
@@ -730,6 +800,11 @@ public class Services.Database : GLib.Object {
          * - Add is_trash column to Items for pending delete support
          */
         add_int_column ("Items", "is_trash", 0);
+
+        /*
+         * - Scope Labels uniqueness per source_id instead of globally by name
+         */
+        migrate_labels_unique_per_source ();
     }
 
     public void clear_database () {
@@ -892,7 +967,7 @@ public class Services.Database : GLib.Object {
         set_parameter_int (stmt, "$child_order", source.child_order);
         set_parameter_bool (stmt, "$sync_server", source.sync_server);
         set_parameter_str (stmt, "$last_sync", source.last_sync);
-        set_parameter_str (stmt, "$data", source.data.to_json ());
+        set_parameter_str (stmt, "$data", source.data != null ? source.data.to_json () : "");
 
         int result = stmt.step ();
         if (result != Sqlite.DONE) {
@@ -946,7 +1021,7 @@ public class Services.Database : GLib.Object {
         set_parameter_int (stmt, "$child_order", source.child_order);
         set_parameter_bool (stmt, "$sync_server", source.sync_server);
         set_parameter_str (stmt, "$last_sync", source.last_sync);
-        set_parameter_str (stmt, "$data", source.data.to_json ());
+        set_parameter_str (stmt, "$data", source.data != null ? source.data.to_json () : "");
         set_parameter_str (stmt, "$id", source.id);
 
         int result = stmt.step ();
@@ -1086,21 +1161,8 @@ public class Services.Database : GLib.Object {
     }
 
     public void delete_project_db (Objects.Project project) {
-        Sqlite.Statement stmt;
-
-        sql = """
-            DELETE FROM Projects WHERE id=$id;
-            DELETE FROM Items WHERE project_id=$item_project_id;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-        set_parameter_str (stmt, "$id", project.id);
-        set_parameter_str (stmt, "$section_project_id", project.id);
-        set_parameter_str (stmt, "$item_project_id", project.id);
-
-        if (stmt.step () != Sqlite.DONE) {
-            warning ("Error: %d: %s", db.errcode (), db.errmsg ());
-        }
+        delete_project (project);
+        delete_all_items_by_project (project);
     }
 
     public bool update_project (Objects.Project project) {
@@ -1259,7 +1321,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () > 0;
     }
 
     public bool delete_label (Objects.Label label) {
@@ -1669,8 +1731,7 @@ public class Services.Database : GLib.Object {
         return true;
     }
 
-    public Objects.Item get_item_by_id (string id) {
-        Objects.Item returned = new Objects.Item ();
+    public Objects.Item? get_item_by_id (string id) {
         Sqlite.Statement stmt;
 
         sql = "SELECT * FROM Items WHERE id = $id LIMIT 1;";
@@ -1679,11 +1740,10 @@ public class Services.Database : GLib.Object {
         set_parameter_str (stmt, "$id", id);
 
         if (stmt.step () == Sqlite.ROW) {
-            returned = _fill_item (stmt);
+            return _fill_item (stmt);
         }
 
-
-        return returned;
+        return null;
     }
 
     public Objects.Item _fill_item (Sqlite.Statement stmt) {
@@ -2335,6 +2395,22 @@ public class Services.Database : GLib.Object {
         }
     }
 
+    public void remove_queue_if_revision (string uuid, string expected_temp_id) {
+        Sqlite.Statement stmt;
+
+        sql = """
+            DELETE FROM Queue WHERE uuid = $uuid AND temp_id = $temp_id;
+        """;
+
+        db.prepare_v2 (sql, sql.length, out stmt);
+        set_parameter_str (stmt, "$uuid", uuid);
+        set_parameter_str (stmt, "$temp_id", expected_temp_id);
+
+        if (stmt.step () != Sqlite.DONE) {
+            warning ("Error: %d: %s", db.errcode (), db.errmsg ());
+        }
+    }
+
     public void clear_queue () {
         Sqlite.Statement stmt;
         string sql;
@@ -2754,6 +2830,52 @@ public class Services.Database : GLib.Object {
             db.exec ("ROLLBACK;", null, null);
         }
 
+        db.exec ("PRAGMA foreign_keys = ON;", null, null);
+    }
+
+    private void migrate_labels_unique_per_source () {
+        Sqlite.Statement stmt;
+        sql = "SELECT sql FROM sqlite_master WHERE type='table' AND name='Labels';";
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) {
+            return;
+        }
+        if (stmt.step () != Sqlite.ROW) {
+            return;
+        }
+        string? create_sql = stmt.column_text (0);
+        if (create_sql == null || create_sql.contains ("UNIQUE (name, source_id)") || !create_sql.contains ("UNIQUE (name)")) {
+            return;
+        }
+
+        db.exec ("PRAGMA foreign_keys = OFF;", null, null);
+        bool success = db.exec ("BEGIN TRANSACTION;", null, out errormsg) == Sqlite.OK;
+        if (success) {
+            success = rebuild_table (
+                "Labels",
+                """
+                    CREATE TABLE Labels_new (
+                        id              TEXT PRIMARY KEY,
+                        name            TEXT,
+                        color           TEXT,
+                        item_order      INTEGER,
+                        is_deleted      INTEGER,
+                        is_favorite     INTEGER,
+                        backend_type    TEXT,
+                        source_id       TEXT,
+                        CONSTRAINT unique_label UNIQUE (name, source_id)
+                    );
+                """,
+                "id, name, color, item_order, is_deleted, is_favorite, backend_type, source_id"
+            );
+        }
+
+        if (success) {
+            success = db.exec ("COMMIT;", null, out errormsg) == Sqlite.OK;
+        }
+        if (!success) {
+            warning ("Labels uniqueness migration failed, rolling back: %s", errormsg);
+            db.exec ("ROLLBACK;", null, null);
+        }
         db.exec ("PRAGMA foreign_keys = ON;", null, null);
     }
 

@@ -313,6 +313,12 @@ public class Views.Filter : Adw.Bin {
         signal_map[Services.Store.instance ().item_unarchived.connect ((item) => {
             valid_add_item (item);
         })] = Services.Store.instance ();
+        signal_map[Services.Store.instance ().source_updated.connect (() => {
+            rebuild_list ();
+        })] = Services.Store.instance ();
+        signal_map[Services.Store.instance ().source_deleted.connect (() => {
+            rebuild_list ();
+        })] = Services.Store.instance ();
 
         signal_map[Services.EventBus.get_default ().item_moved.connect ((item) => {
             if (items.has_key (item.id)) {
@@ -606,7 +612,7 @@ public class Views.Filter : Adw.Bin {
     }
 
     private void valid_add_item (Objects.Item item, bool insert = true) {
-        if (!insert || items.has_key (item.id)) {
+        if (!insert || items.has_key (item.id) || !Services.Store.instance ().is_item_visible (item)) {
             validate_placeholder ();
             return;
         }
@@ -629,10 +635,8 @@ public class Views.Filter : Adw.Bin {
         } else if (filter is Objects.Filters.Unlabeled) {
             should_add = item.labels.size <= 0;
         } else if (filter is Objects.Filters.AllItems) {
-            // Unchecked only, matching what add_items () loads. A newly added item is never
-            // checked, but this path is also reached from valid_update_item (), where the item may
-            // be a completed one whose content changed.
-            should_add = !item.checked;
+            // Unchecked top-level items only, matching get_items_no_parent (false).
+            should_add = !item.checked && !item.has_parent;
         }
 
         if (should_add && item_matches_filters (item)) {

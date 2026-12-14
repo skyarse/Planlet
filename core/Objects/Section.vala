@@ -143,25 +143,43 @@ public class Objects.Section : Objects.BaseObject {
         })] = bus;
 
         store_signals[bus.item_moved.connect ((item, old_project_id, old_section_id) => {
-            if (item.project_id == project_id) {
-                update_count ();
+            if (item.section_id == id || old_section_id == id) {
+                var proj = project;
+                if (proj == null || !proj.freeze_update) {
+                    update_count ();
+                }
             }
         })] = bus;
 
         store_signals[store.item_deleted.connect ((item) => {
-            if (item.project_id == project_id) {
-                update_count ();
+            if (item.section_id == id) {
+                var proj = project;
+                if (proj == null || !proj.freeze_update) {
+                    update_count ();
+                }
             }
         })] = store;
 
         store_signals[store.item_added.connect ((item) => {
-            if (item.project_id == project_id) {
-                update_count ();
+            if (item.section_id == id) {
+                var proj = project;
+                if (proj == null || !proj.freeze_update) {
+                    update_count ();
+                }
             }
         })] = store;
 
         store_signals[store.item_moved.connect ((item, old_project_id, old_section_id, old_parent_id) => {
-            if (item.project_id == project_id) {
+            if (item.section_id == id || old_section_id == id) {
+                var proj = project;
+                if (proj == null || !proj.freeze_update) {
+                    update_count ();
+                }
+            }
+        })] = store;
+
+        store_signals[store.project_updated.connect ((proj) => {
+            if (proj.id == project_id && !proj.freeze_update) {
                 update_count ();
             }
         })] = store;

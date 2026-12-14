@@ -91,6 +91,8 @@ core/Widgets/SectionPicker/SectionPicker.vala
 core/Widgets/SectionPicker/SectionPickerRow.vala
 core/Widgets/StatusButton.vala
 core/Widgets/TextView.vala
+data/io.github.skyarse.Planlet.desktop.in.in
+data/io.github.skyarse.Planlet.metainfo.xml.in.in
 
 src/App.vala
 src/Dialogs/CompletedTasks.vala

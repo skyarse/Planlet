@@ -491,15 +491,14 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 }
                 var url = get_absolute_url (href);
 
-                if (response.status == Soup.Status.NOT_FOUND) {
+                var propstats = response.propstats ();
+                if (response.status == Soup.Status.NOT_FOUND && propstats.size == 0) {
                     delete_local_resource_by_url (url);
                     continue;
                 }
 
-                foreach (WebDAVPropStat propstat in response.propstats ()) {
-                    if (propstat.status == Soup.Status.NOT_FOUND) {
-                        delete_local_resource_by_url (url);
-                    } else if (propstat.status == Soup.Status.OK) {
+                foreach (WebDAVPropStat propstat in propstats) {
+                    if (propstat.status == Soup.Status.OK) {
                         bool has_component_parameter = false;
                         bool is_vtodo = false;
 

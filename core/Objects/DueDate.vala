@@ -120,7 +120,10 @@ public class Objects.DueDate : GLib.Object {
         }
     }
 
-    public void update_from_json (Json.Object object) {
+    public void update_from_json (Json.Object? object) {
+        if (object == null) {
+            return;
+        }
         if (object.has_member ("date")) {
             date = object.get_string_member ("date");
         }
@@ -172,6 +175,12 @@ public class Objects.DueDate : GLib.Object {
         time_zone = "";
         recurrency_type = RecurrencyType.NONE;
         recurrency_interval = 0;
+        recurrency_weeks = "";
+        recurrency_count = 0;
+        recurrency_end = "";
+        recurrency_last_day_of_month = false;
+        recurrency_from_completion = false;
+        recurrence_supported = true;
         is_recurring = false;
     }
 

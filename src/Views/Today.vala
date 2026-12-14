@@ -390,6 +390,14 @@ public class Views.Today : Adw.Bin {
         signal_map[Services.Store.instance ().item_updated.connect (valid_update_item)] = Services.Store.instance ();
         signal_map[Services.Store.instance ().item_archived.connect (valid_delete_item)] = Services.Store.instance ();
         signal_map[Services.Store.instance ().item_unarchived.connect (valid_add_item)] = Services.Store.instance ();
+        signal_map[Services.Store.instance ().source_updated.connect (() => {
+            add_today_items ();
+            check_placeholder ();
+        })] = Services.Store.instance ();
+        signal_map[Services.Store.instance ().source_deleted.connect (() => {
+            add_today_items ();
+            check_placeholder ();
+        })] = Services.Store.instance ();
 
         signal_map[Services.EventBus.get_default ().item_moved.connect ((item, old_project_id, old_section_id, old_parent_id) => {
             if (items.has_key (item.id)) {
@@ -604,7 +612,7 @@ public class Views.Today : Adw.Bin {
         }
 
         foreach (Objects.Item item in Services.Store.instance ().items) {
-            if (!item.checked && !item.was_archived () && item.has_deadline) {
+            if (!item.checked && Services.Store.instance ().is_item_visible (item) && item.has_deadline) {
                 var deadline_date = Utils.Datetime.get_date_only (item.deadline_datetime);
 
                 if (Utils.Datetime.is_today (deadline_date) && !items.has_key (item.id)) {

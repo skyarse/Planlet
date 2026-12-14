@@ -216,6 +216,7 @@ public class Objects.Backup : Object {
 
         // Projects
         var skipped_project_ids = new Gee.HashSet<string> ();
+        var project_sources = new Gee.HashMap<string, string> ();
         if (node.has_member ("projects") && !node.get_null_member ("projects")) {
             unowned Json.Array _projects = node.get_array_member ("projects");
             foreach (unowned Json.Node entry in _projects.get_elements ()) {
@@ -232,9 +233,15 @@ public class Objects.Backup : Object {
                 if (version == "1.0") {
                     if (_project.source_id != SourceType.CALDAV.to_string ()) {
                         projects.add (_project);
+                        if (_project.id != "") {
+                            project_sources[_project.id] = _project.source_id;
+                        }
                     }
                 } else {
                     projects.add (_project);
+                    if (_project.id != "") {
+                        project_sources[_project.id] = _project.source_id;
+                    }
                 }
             }
         }
@@ -257,7 +264,10 @@ public class Objects.Backup : Object {
         if (node.has_member ("items") && !node.get_null_member ("items")) {
             unowned Json.Array _items = node.get_array_member ("items");
             foreach (unowned Json.Node entry in _items.get_elements ()) {
-                var _item = new Objects.Item.from_import_json (entry);
+                string proj_id = entry.get_object ().has_member ("project_id")
+                    ? entry.get_object ().get_string_member ("project_id") : "";
+                string? proj_src = project_sources.has_key (proj_id) ? project_sources[proj_id] : null;
+                var _item = new Objects.Item.from_import_json (entry, labels, proj_src);
                 if (skipped_project_ids.contains (_item.project_id)) {
                     continue;
                 }

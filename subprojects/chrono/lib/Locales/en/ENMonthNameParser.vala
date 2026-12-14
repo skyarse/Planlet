@@ -50,8 +50,10 @@ namespace Chrono {
             
             int day, month, year;
             var now = new DateTime.now_local ();
+            var today_start = new DateTime.local (now.get_year (), now.get_month (), now.get_day_of_month (), 0, 0, 0);
             year = now.get_year ();
             day = 1;
+            bool explicit_year = false;
             
             // Format: 15 March or 15 March 2024
             string? day_str = match.fetch (1);
@@ -69,6 +71,7 @@ namespace Chrono {
                     if (year < 100) {
                         year += 2000;
                     }
+                    explicit_year = true;
                 }
             } else {
                 string? month_str = match.fetch (4);
@@ -83,6 +86,7 @@ namespace Chrono {
                     string? year_str = match.fetch (5);
                     if (year_str != null && year_str.length > 0) {
                         year = int.parse (year_str);
+                        explicit_year = true;
                     }
                 } else {
                     month_str = match.fetch (6);
@@ -105,6 +109,7 @@ namespace Chrono {
                             if (year < 100) {
                                 year += 2000;
                             }
+                            explicit_year = true;
                         }
                     } else {
                         // Format: January
@@ -122,8 +127,25 @@ namespace Chrono {
                 return null;
             }
             
+            DateTime? parsed_date = new DateTime.local (year, month, day, 0, 0, 0);
+            if (!explicit_year && month == 2 && day == 29) {
+                int candidate_year = year;
+                parsed_date = null;
+                while (candidate_year <= now.get_year () + 8) {
+                    var candidate = new DateTime.local (candidate_year, 2, 29, 0, 0, 0);
+                    if (candidate != null && candidate.compare (today_start) >= 0) {
+                        parsed_date = candidate;
+                        break;
+                    }
+                    candidate_year++;
+                }
+            }
+            if (parsed_date == null) {
+                return null;
+            }
+
             var result = new ParseResult ();
-            result.date = new DateTime.local (year, month, day, 0, 0, 0);
+            result.date = parsed_date;
             
             int start_pos, end_pos;
             match.fetch_pos (0, out start_pos, out end_pos);
