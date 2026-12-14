@@ -158,12 +158,6 @@ public class Dialogs.Preferences.Pages.Backup : Dialogs.Preferences.Pages.BasePa
         extra_location_label.add_css_class ("caption");
         extra_locations_box.append (extra_location_label);
 
-        var import_planner_button = new Gtk.Button.with_label (_("Migrate"));
-
-        var migrate_group = new Layouts.HeaderItem (_("Migrate From Planner"));
-        migrate_group.reveal = true;
-        migrate_group.add_child (import_planner_button);
-
         var content_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) {
             vexpand = true,
             hexpand = true,
@@ -179,12 +173,10 @@ public class Dialogs.Preferences.Pages.Backup : Dialogs.Preferences.Pages.BasePa
         content_box.append (import_button);
         content_box.append (backups_box);
         content_box.append (extra_locations_box);
-        // content_box.append (migrate_group);
 
         var scrolled_window = new Gtk.ScrolledWindow () {
             hexpand = true,
             vexpand = true,
-            hscrollbar_policy = Gtk.PolicyType.NEVER,
             hscrollbar_policy = Gtk.PolicyType.NEVER,
             child = content_box
         };
@@ -241,20 +233,6 @@ public class Dialogs.Preferences.Pages.Backup : Dialogs.Preferences.Pages.BasePa
                 view_backup (backup);
             });
         })] = import_button;
-
-        signal_map[import_planner_button.clicked.connect (() => {
-            string path = Environment.get_home_dir () + "/.var/app/com.github.alainm23.planner/data/com.github.alainm23.planner/database.db";
-            GLib.File file = GLib.File.new_for_path (path);
-
-            if (file.query_exists ()) {
-                if (Services.MigrateFromPlanner.get_default ().migrate_from_file (file)) {
-                    popup_toast (_("Tasks Migrate Successfully"));
-                    preferences_dialog.pop_subpage ();
-                }
-            } else {
-                popup_toast (_("The database file does not exist."));
-            }
-        })] = import_planner_button;
 
         signal_map[add_folder_button.clicked.connect (() => {
             var dialog = new Gtk.FileDialog ();

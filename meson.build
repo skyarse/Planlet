@@ -152,7 +152,6 @@ subdir('po')
 subdir('test')
 
 summary({
-  'Tracing': get_option('tracing'),
   'Profile': get_option('profile'),
 }, section: 'Development')
 

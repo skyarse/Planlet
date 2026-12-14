@@ -25,11 +25,9 @@ core/Objects/Label.vala
 core/Objects/ObjectEvent.vala
 core/Objects/Project.vala
 core/Objects/Queue.vala
-core/Objects/Release.vala
 core/Objects/Reminder.vala
 core/Objects/Section.vala
 core/Objects/Source.vala
-core/Objects/TranslationMetric.vala
 core/QuickAddCore.vala
 core/Services/BackupExporter.vala
 core/Services/CalDAV/CalDAVClient.vala
@@ -149,11 +147,9 @@ src/Layouts/SidebarSourceRow.vala
 src/MainWindow.vala
 src/Objects/Backup.vala
 src/Services/ActionManager.vala
-src/Services/Api.vala
 src/Services/BackupManager.vala
 src/Services/DBusServer.vala
 src/Services/ExportService.vala
-src/Services/MigrateFromPlanner.vala
 src/Services/Notification.vala
 src/Services/ProductivityService.vala
 src/Services/TimeMonitor.vala
@@ -188,7 +184,6 @@ src/Widgets/ItemDetailCompleted.vala
 src/Widgets/LabelsSummary.vala
 src/Widgets/MagicButton.vala
 src/Widgets/MultiSelectToolbar.vala
-src/Widgets/NewVersionPopup.vala
 src/Widgets/PinnedItemsBox.vala
 src/Widgets/ProductivityMiniWidget.vala
 src/Widgets/ProjectItemRow.vala
@@ -198,10 +193,7 @@ src/Widgets/SectionItemRow.vala
 src/Widgets/SectionsOrderPopover.vala
 src/Widgets/SubItems.vala
 src/Widgets/SyncButton.vala
-src/Widgets/TranslationRow.vala
 
 quick-add/App.vala
 quick-add/MainWindow.vala
 quick-add/Services/DBusClient.vala
-
-data/resources/ui/shortcuts.ui

@@ -709,9 +709,6 @@ public class MainWindow : Adw.ApplicationWindow {
 
         setup_network_monitor ();
 
-#if WITH_EVOLUTION
-        Services.Store.instance ().setup_calendar_events ();
-#endif
 
         Services.Store.instance ().cleanup_trash_on_startup ();
     }

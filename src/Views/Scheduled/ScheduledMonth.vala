@@ -51,9 +51,6 @@ public class Views.Scheduled.ScheduledMonth : Views.Scheduled.ScheduledSection {
         title_box.append (month_label);
 
         header_content = create_header (title_box);
-        #if WITH_EVOLUTION
-        setup_events (header_content);
-        #endif
 
         header_content_wraper = new Adw.Bin () {
             child = header_content,
@@ -164,15 +161,6 @@ public class Views.Scheduled.ScheduledMonth : Views.Scheduled.ScheduledSection {
     }
 
 
-#if WITH_EVOLUTION
-    protected override Widgets.EventsList? create_events_list () {
-        return new Widgets.EventsList.for_month (date) {
-            hexpand = true,
-            valign = Gtk.Align.START,
-            margin_top = 6
-        };
-    }
-#endif
 
     protected override void valid_update_item (Objects.Item item, string? update_id = null) {
         if (items.has_key (item.id) && items[item.id].update_id != update_id) {

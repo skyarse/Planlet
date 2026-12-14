@@ -115,19 +115,6 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
             push_subpage (build_page ("appearance"));
         })] = appearance_row;
 
-#if WITH_EVOLUTION
-        var calendar_events_row = new Adw.ActionRow () {
-            activatable = true,
-            title = _("Calendar Events"),
-            subtitle = _("Manage which calendars are shown")
-        };
-        calendar_events_row.add_prefix (generate_icon ("month-symbolic"));
-        calendar_events_row.add_suffix (generate_icon ("go-next-symbolic"));
-
-        signal_map[calendar_events_row.activated.connect (() => {
-            push_subpage (build_page ("calendar-events"));
-        })] = calendar_events_row;
-#endif
 
         var quick_add_row = new Adw.ActionRow ();
         quick_add_row.activatable = true;
@@ -153,9 +140,6 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
         personalization_group.add (task_setting_row);
         personalization_group.add (sidebar_row);
         personalization_group.add (appearance_row);
-#if WITH_EVOLUTION
-        personalization_group.add (calendar_events_row);
-#endif
         personalization_group.add (quick_add_row);
         personalization_group.add (backups_row);
 
@@ -251,11 +235,6 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
             case "sidebar-page":
                 page_map[page] = new Dialogs.Preferences.Pages.Sidebar (this);
                 break;
-#if WITH_EVOLUTION
-            case "calendar-events":
-                page_map[page] = new Dialogs.Preferences.Pages.CalendarEvents (this);
-                break;
-#endif
             case "general-page":
                 page_map[page] = new Dialogs.Preferences.Pages.General (this);
                 break;

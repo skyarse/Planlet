@@ -23,12 +23,10 @@ sources = files(
 
   'Objects/Backup.vala',
   'Services/ActionManager.vala',
-  'Services/Api.vala',
   'Services/Notification.vala',
   'Services/TimeMonitor.vala',
   'Services/DBusServer.vala',
     'Services/BackupManager.vala',
-  'Services/MigrateFromPlanner.vala',
   'Services/ExportService.vala',
   'Services/ProductivityService.vala',
 
@@ -72,8 +70,6 @@ sources = files(
   'Widgets/CompletedTaskRow.vala',
   'Widgets/ItemDetailCompleted.vala',
   'Widgets/PinnedItemsBox.vala',
-  'Widgets/TranslationRow.vala',
-  'Widgets/NewVersionPopup.vala',
   'Widgets/ProjectItemRow.vala',
   'Widgets/SectionItemRow.vala',
   'Widgets/ComboWrapRow.vala',

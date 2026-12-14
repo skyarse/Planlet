@@ -256,24 +256,6 @@
             <summary>Show task description preview</summary>
             <description>Display a preview of task descriptions in the task list</description>
         </key>
-        
-        <key name="dismissed-update-version" type="s">
-            <default>''</default>
-            <summary>Dismissed update notification version</summary>
-            <description>Stores the version number of the update notification that was dismissed by the user to prevent showing it again</description>
-        </key>
-
-        <key name="calendar-enabled" type="b">
-            <default>true</default>
-            <summary>Calendar enabled</summary>
-            <description>Enable calendar integration to display tasks with due dates in calendar views and sync with system calendar</description>
-        </key>
-
-        <key name="calendar-sources-disabled" type="as">
-            <default>[]</default>
-            <summary>Disabled calendar sources</summary>
-            <description>List of calendar source UIDs that are hidden from Planlet's calendar views</description>
-        </key>
 
         <key name="views-order-visible" type="as">
             <default>['inbox', 'today', 'scheduled', 'labels']</default>

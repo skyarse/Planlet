@@ -31,9 +31,6 @@ public class Views.Project : Adw.Bin {
     private Widgets.ContextMenu.MenuItem expand_all_item;
     private Widgets.ContextMenu.MenuCheckPicker priority_filter;
     private Widgets.ContextMenu.MenuPicker due_date_item;
-#if WITH_EVOLUTION
-    private Widgets.ContextMenu.MenuItem calendar_sync_item;
-#endif
     private Widgets.MultiSelectToolbar? multiselect_toolbar = null;
     private Gtk.Revealer indicator_revealer;
     private Gtk.Popover context_menu;
@@ -58,36 +55,6 @@ public class Views.Project : Adw.Bin {
     }
 
     construct {
-#if WITH_EVOLUTION
-        var calendar_sync_button = new Gtk.Button.from_icon_name ("month-symbolic") {
-            valign = Gtk.Align.CENTER,
-            css_classes = { "flat" },
-            tooltip_text = _("Calendar Sync Active")
-        };
-
-        var calendar_sync_indicator = new Adw.Bin () {
-            width_request = 9,
-            height_request = 9,
-            margin_top = 6,
-            margin_end = 6,
-            halign = END,
-            valign = START,
-            css_classes = { "indicator" }
-        };
-
-        var calendar_sync_overlay = new Gtk.Overlay () {
-            valign = Gtk.Align.CENTER,
-            child = calendar_sync_button
-        };
-        calendar_sync_overlay.add_overlay (calendar_sync_indicator);
-
-        var calendar_sync_revealer = new Gtk.Revealer () {
-            transition_type = Gtk.RevealerTransitionType.SLIDE_LEFT,
-            valign = Gtk.Align.CENTER,
-            child = calendar_sync_overlay,
-            reveal_child = project.calendar_source_uid != ""
-        };
-#endif
 
         var menu_button = new Gtk.MenuButton () {
             valign = Gtk.Align.CENTER,
@@ -136,9 +103,6 @@ public class Views.Project : Adw.Bin {
 
         headerbar.pack_end (menu_button);
         headerbar.pack_end (view_setting_overlay);
-#if WITH_EVOLUTION
-        headerbar.pack_end (calendar_sync_revealer);
-#endif
         project_view_revealer = new Gtk.Revealer () {
             hexpand = true,
             vexpand = true,
@@ -196,10 +160,6 @@ public class Views.Project : Adw.Bin {
 
         signal_map[project.updated.connect (() => {
             headerbar.title = project.is_inbox_project ? _("Inbox") : project.name;
-#if WITH_EVOLUTION
-            calendar_sync_revealer.reveal_child = project.calendar_source_uid != "";
-            calendar_sync_item.visible = project.calendar_source_uid == "";
-#endif
         })] = project;
 
         signal_map[project.show_multi_select_change.connect (() => {
@@ -248,12 +208,6 @@ public class Views.Project : Adw.Bin {
             headerbar.update_title_box_visibility (visible);
         })] = project;
 
-#if WITH_EVOLUTION
-        calendar_sync_button.clicked.connect (() => {
-            var dialog = new Dialogs.CalendarSync (project);
-            dialog.present (Planify._instance.main_window);
-        });
-#endif
     }
 
     private void create_context_menu () {
@@ -467,21 +421,6 @@ public class Views.Project : Adw.Bin {
             })] = manage_sections;
         }
 
-#if WITH_EVOLUTION
-        calendar_sync_item = new Widgets.ContextMenu.MenuItem (_ ("Calendar Sync"), "month-symbolic") {
-            visible = project.calendar_source_uid == ""
-        };
-
-        if (!project.is_inbox_project) {
-            menu_box.append (calendar_sync_item);
-            menu_box.append (new Widgets.ContextMenu.MenuSeparator ());
-
-            calendar_sync_item.clicked.connect (() => {
-                var dialog = new Dialogs.CalendarSync (project);
-                dialog.present (Planify._instance.main_window);
-            });
-        }
-#endif
 
         menu_box.append (select_item);
         menu_box.append (paste_item);
