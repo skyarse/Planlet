@@ -936,7 +936,7 @@ public class Services.Store : GLib.Object {
 
             Services.EventBus.get_default ().checked_toggled (item, old_checked);
 
-            if (item.has_parent && !item.checked && item.parent != null) {
+            if (item.has_parent && !item.checked && item.parent != null && item.parent.checked) {
                 item.parent.checked = item.checked;
                 item.parent.completed_at = item.completed_at;
 

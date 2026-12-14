@@ -606,7 +606,7 @@ public class Layouts.ProjectRow : Gtk.ListBoxRow {
         })] = drop_row_target;
 
         signals_map[drop_row_target.drop.connect ((value, x, y) => {
-            var picked_widget = (Layouts.ItemBoard) value;
+            var picked_widget = (Layouts.ItemRow) value;
             var target_widget = this;
 
             if (picked_widget.item.project.source_id != target_widget.project.source_id) {
@@ -720,8 +720,10 @@ public class Layouts.ProjectRow : Gtk.ListBoxRow {
         menu_box.append (duplicate_item);
         menu_box.append (new Widgets.ContextMenu.MenuSeparator ());
 
-        menu_box.append (refresh_item);
-        menu_box.append (new Widgets.ContextMenu.MenuSeparator ());
+        if (project.source_type != SourceType.LOCAL) {
+            menu_box.append (refresh_item);
+            menu_box.append (new Widgets.ContextMenu.MenuSeparator ());
+        }
 
         menu_box.append (share_markdown_item);
         menu_box.append (share_email_item);
@@ -813,6 +815,9 @@ public class Layouts.ProjectRow : Gtk.ListBoxRow {
     }
 
     private void sync_project () {
+        if (project.source == null || project.source_type != SourceType.CALDAV) {
+            return;
+        }
         if (project.is_deck) {
             Services.Deck.Core.get_default ().sync.begin (project.source);
         } else {
