@@ -488,7 +488,7 @@ public class Objects.Item : Objects.BaseObject {
         }
     }
 
-    public Item.from_import_json (Json.Node node, Gee.ArrayList<Objects.Label> _labels = new Gee.ArrayList<Objects.Label> ()) {
+    public Item.from_import_json (Json.Node node, Gee.ArrayList<Objects.Label>? _labels = null, string? fallback_source_id = null) {
         id = node.get_object ().get_string_member ("id");
         content = node.get_object ().get_string_member ("content");
         description = node.get_object ().get_string_member ("description");
@@ -507,10 +507,10 @@ public class Objects.Item : Objects.BaseObject {
         collapsed = node.get_object ().get_boolean_member ("collapsed");
         pinned = node.get_object ().get_boolean_member ("pinned");
 
-        if (_labels.size <= 0) {
-            labels = get_labels_from_json (node);
+        if (_labels != null) {
+            labels = get_labels_from_labels_json (node, _labels, fallback_source_id);
         } else {
-            labels = get_labels_from_labels_json (node, _labels);
+            labels = get_labels_from_json (node);
         }
 
         if (node.get_object ().has_member ("deadline_date")) {
@@ -916,30 +916,49 @@ public class Objects.Item : Objects.BaseObject {
 
     public Gee.ArrayList<Objects.Label> get_labels_from_json (Json.Node node) {
         Gee.ArrayList<Objects.Label> return_value = new Gee.ArrayList<Objects.Label> ();
-        foreach (unowned Json.Node element in node.get_object ().get_array_member ("labels").get_elements ()) {
-            Objects.Label label = Services.Store.instance ().get_label_by_name (element.get_string (), true, project.source_id);
-            return_value.add (label);
+        var obj = node.get_object ();
+        if (!obj.has_member ("labels") || obj.get_null_member ("labels") || project == null) {
+            return return_value;
+        }
+        foreach (unowned Json.Node element in obj.get_array_member ("labels").get_elements ()) {
+            Objects.Label? label = Services.Store.instance ().get_label_by_name (element.get_string (), true, project.source_id);
+            if (label != null) {
+                return_value.add (label);
+            }
         }
         return return_value;
     }
 
-    public Gee.ArrayList<Objects.Label> get_labels_from_labels_json (Json.Node node, Gee.ArrayList<Objects.Label> labels_list) {
+    public Gee.ArrayList<Objects.Label> get_labels_from_labels_json (Json.Node node, Gee.ArrayList<Objects.Label> labels_list, string? source_id = null) {
         Gee.ArrayList<Objects.Label> return_value = new Gee.ArrayList<Objects.Label> ();
-        foreach (unowned Json.Node element in node.get_object ().get_array_member ("labels").get_elements ()) {
-            Objects.Label label = get_label_by_name (element.get_string (), labels_list);
-            return_value.add (label);
+        var obj = node.get_object ();
+        if (!obj.has_member ("labels") || obj.get_null_member ("labels")) {
+            return return_value;
+        }
+        foreach (unowned Json.Node element in obj.get_array_member ("labels").get_elements ()) {
+            Objects.Label? label = get_label_by_name (element.get_string (), labels_list, source_id);
+            if (label != null) {
+                return_value.add (label);
+            }
         }
         return return_value;
     }
 
-    private Objects.Label ? get_label_by_name (string name, Gee.ArrayList<Objects.Label> labels_list) {
+    private Objects.Label ? get_label_by_name (string name, Gee.ArrayList<Objects.Label> labels_list, string? source_id = null) {
+        Objects.Label? fallback = null;
+        string target = name.down ();
         foreach (var label in labels_list) {
-            if (label.name.down () == name.down ()) {
-                return label;
+            if (label.name.down () == target) {
+                if (source_id != null && source_id != "" && label.source_id == source_id) {
+                    return label;
+                }
+                if (fallback == null) {
+                    fallback = label;
+                }
             }
         }
 
-        return null;
+        return fallback;
     }
 
     public Gee.HashMap<string, Objects.Label> get_labels_maps_from_json (Json.Node node) {
@@ -2137,6 +2156,8 @@ public class Objects.Item : Objects.BaseObject {
         due.recurrency_weeks = duedate.recurrency_weeks;
         due.recurrency_count = duedate.recurrency_count;
         due.recurrency_end = duedate.recurrency_end;
+        due.recurrency_last_day_of_month = duedate.recurrency_last_day_of_month;
+        due.recurrency_from_completion = duedate.recurrency_from_completion;
 
         update_async ("");
     }
@@ -2233,6 +2254,7 @@ public class Objects.Item : Objects.BaseObject {
         string base_etag = etag;
         if (offline_q.is_offline) {
             offline_q.enqueue_move (this, project.id, base_vtodo, base_etag);
+            enqueue_move_subitems_offline (this, project.id, offline_q);
             _move (project.id, _section_id, notify);
             loading = false;
             show_item = true;
@@ -2248,6 +2270,7 @@ public class Objects.Item : Objects.BaseObject {
                 if (Services.CalDAV.OfflineQueue.is_network_error (response.error_code, response.error)) {
                     offline_q.mark_offline ();
                     offline_q.enqueue_move (this, project.id, base_vtodo, base_etag);
+                    enqueue_move_subitems_offline (this, project.id, offline_q);
                     _move (project.id, _section_id, notify);
                     loading = false;
                     show_item = true;
@@ -2278,6 +2301,13 @@ public class Objects.Item : Objects.BaseObject {
 
         loading = false;
         show_item = true;
+    }
+
+    private void enqueue_move_subitems_offline (Objects.Item parent_item, string dest_project_id, Services.CalDAV.OfflineQueue offline_q) {
+        foreach (Objects.Item subitem in Services.Store.instance ().get_subitems (parent_item)) {
+            offline_q.enqueue_move (subitem, dest_project_id, subitem.calendar_data, subitem.etag);
+            enqueue_move_subitems_offline (subitem, dest_project_id, offline_q);
+        }
     }
 
     private async void move_all_subitems_caldav (Objects.Item item, Objects.Project project, Services.CalDAV.CalDAVClient caldav_client) throws Error {
@@ -2380,6 +2410,7 @@ public class Objects.Item : Objects.BaseObject {
         due.recurrency_count = duedate.recurrency_count;
         due.recurrency_end = duedate.recurrency_end;
         due.recurrency_last_day_of_month = duedate.recurrency_last_day_of_month;
+        due.recurrency_from_completion = duedate.recurrency_from_completion;
 
 
         if (Services.Settings.get_default ().get_boolean ("automatic-reminders-enabled") && has_time) {

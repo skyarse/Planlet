@@ -392,152 +392,189 @@ public class Services.BackupManager : Object {
             return;
         }
 
-        Services.Settings.get_default ().reset_settings ();
-        Services.Settings.get_default ().settings.set_string ("local-inbox-project-id", backup.local_inbox_project_id);
-        Services.Settings.get_default ().settings.set_string ("dated-pages-project-id", backup.dated_pages_project_id);
-
-        // Clear Database and in-memory store
-        Services.Database.get_default ().clear_database ();
-        Services.Store.instance ().reset_cache ();
-        Services.Database.get_default ().init_database ();
-        Util.get_default ().create_local_source ();
-
-        // Create Sources
-        foreach (Objects.Source source in backup.sources) {
-            Services.Store.instance ().insert_source (source);
-        }
-
-        // Create Labels
-        foreach (Objects.Label item in backup.labels) {
-            Services.Store.instance ().insert_label (item);
-        }
-
-        // Create Projects (top-level first, then subprojects in parent-first passes)
-        var pending_subprojects = new Gee.ArrayList<Objects.Project> ();
-        foreach (Objects.Project item in backup.projects) {
-            if (item.parent_id == "") {
-                Services.Store.instance ().insert_project (item);
-            } else {
-                pending_subprojects.add (item);
-            }
-        }
-        bool proj_progress = true;
-        while (proj_progress && pending_subprojects.size > 0) {
-            proj_progress = false;
-            var remaining = new Gee.ArrayList<Objects.Project> ();
-            foreach (Objects.Project item in pending_subprojects) {
-                Objects.Project ? parent = Services.Store.instance ().get_project (item.parent_id);
-                if (parent != null) {
-                    parent.add_subproject_if_not_exists (item);
-                    proj_progress = true;
-                } else {
-                    remaining.add (item);
-                }
-            }
-            pending_subprojects = remaining;
-        }
-        foreach (Objects.Project orphan in pending_subprojects) {
-            orphan.parent_id = "";
-            Services.Store.instance ().insert_project (orphan);
-        }
-
-        // Create Sections
-        foreach (Objects.Section item in backup.sections) {
-            Objects.Project ? project = Services.Store.instance ().get_project (item.project_id);
-            if (project != null) {
-                project.add_section_if_not_exists (item);
-            }
-        }
-
-        // Create Items (top-level first, then subtasks in parent-first passes)
-        var pending_subitems = new Gee.ArrayList<Objects.Item> ();
-        foreach (Objects.Item item in backup.items) {
-            if (item.has_parent) {
-                pending_subitems.add (item);
-            } else if (item.section_id != "") {
-                Objects.Section ? section = Services.Store.instance ().get_section (item.section_id);
-                if (section != null) {
-                    section.add_item_if_not_exists (item);
-                } else {
-                    Objects.Project ? project = Services.Store.instance ().get_project (item.project_id);
-                    if (project != null) {
-                        item.section_id = "";
-                        project.add_item_if_not_exists (item);
-                    }
-                }
-            } else {
-                Objects.Project ? project = Services.Store.instance ().get_project (item.project_id);
-                if (project != null) {
-                    project.add_item_if_not_exists (item);
-                }
-            }
-        }
-        bool item_progress = true;
-        while (item_progress && pending_subitems.size > 0) {
-            item_progress = false;
-            var remaining = new Gee.ArrayList<Objects.Item> ();
-            foreach (Objects.Item item in pending_subitems) {
-                Objects.Item ? parent = Services.Store.instance ().get_item (item.parent_id);
-                if (parent != null) {
-                    parent.add_item_if_not_exists (item);
-                    item_progress = true;
-                } else {
-                    remaining.add (item);
-                }
-            }
-            pending_subitems = remaining;
-        }
-        foreach (Objects.Item orphan in pending_subitems) {
-            orphan.parent_id = "";
-            Objects.Project ? project = Services.Store.instance ().get_project (orphan.project_id);
-            if (project != null) {
-                project.add_item_if_not_exists (orphan);
-            }
-        }
-
-        // Restore Reminders
-        foreach (Objects.Reminder reminder in backup.reminders) {
-            if (Services.Store.instance ().get_item (reminder.item_id) != null) {
-                Services.Store.instance ().insert_reminder (reminder);
-            }
-        }
-
-        // Restore Attachments (extract bundled files when restoring a ZIP backup)
+        // Open and verify ZIP archive before touching the current database or settings.
         Utils.ZipArchive.Reader? zip_reader = null;
         if (backup.is_archive && backup.path != "") {
             try {
                 zip_reader = new Utils.ZipArchive.Reader.from_file (backup.path);
             } catch (Error e) {
                 warning ("Failed to open ZIP backup for attachment extraction: %s", e.message);
+                Services.EventBus.get_default ().send_toast (
+                    Util.get_default ().create_toast (_("Failed to open ZIP backup: %s").printf (e.message))
+                );
+                backup.unload ();
+                return;
             }
         }
 
-        string attachments_root = Path.build_filename (
-            Environment.get_user_data_dir (),
-            "io.github.skyarse.Planlet",
-            "attachments"
-        );
+        var db = Services.Database.get_default ();
+        var store = Services.Store.instance ();
+        string data_dir = Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet");
+        string rollback_path = Path.build_filename (data_dir, "database.db.pre-restore");
+        bool has_snapshot = db.snapshot_database_file (rollback_path);
 
-        foreach (Objects.Attachment attachment in backup.attachments) {
-            if (Services.Store.instance ().get_item (attachment.item_id) == null) {
-                continue;
+        // Clear Database and in-memory store, then re-open silently so MainWindow.on_database_opened
+        // does not create a bogus Inbox/default labels on the empty DB mid-restore.
+        db.clear_database ();
+        store.reset_cache ();
+        db.init_database (false);
+
+        bool restore_ok = db.is_opened && db.begin_transaction ();
+        if (restore_ok) {
+            bool has_local_source = false;
+            foreach (Objects.Source source in backup.sources) {
+                if (source.source_type == SourceType.LOCAL || source.id == SourceType.LOCAL.to_string ()) {
+                    has_local_source = true;
+                }
+                store.insert_source (source);
+            }
+            if (!has_local_source) {
+                Util.get_default ().create_local_source ();
             }
 
-            if (zip_reader != null && attachment.archive_path != "" && zip_reader.has_entry (attachment.archive_path)) {
-                try {
-                    string safe_id = Utils.ZipArchive.sanitize_filename (attachment.id);
-                    string safe_name = Utils.ZipArchive.sanitize_filename (
-                        attachment.file_name != "" ? attachment.file_name : "attachment"
-                    );
-                    string dest_path = Path.build_filename (attachments_root, safe_id, safe_name);
-                    zip_reader.extract_entry_to_file (attachment.archive_path, dest_path);
-                    attachment.file_path = File.new_for_path (dest_path).get_uri ();
-                } catch (Error e) {
-                    warning ("Failed to extract attachment '%s': %s", attachment.file_name, e.message);
+            // Create Labels
+            foreach (Objects.Label item in backup.labels) {
+                store.insert_label (item);
+            }
+
+            // Create Projects (top-level first, then subprojects in parent-first passes)
+            var pending_subprojects = new Gee.ArrayList<Objects.Project> ();
+            foreach (Objects.Project item in backup.projects) {
+                if (item.parent_id == "") {
+                    store.insert_project (item);
+                } else {
+                    pending_subprojects.add (item);
+                }
+            }
+            bool proj_progress = true;
+            while (proj_progress && pending_subprojects.size > 0) {
+                proj_progress = false;
+                var remaining = new Gee.ArrayList<Objects.Project> ();
+                foreach (Objects.Project item in pending_subprojects) {
+                    Objects.Project ? parent = store.get_project (item.parent_id);
+                    if (parent != null) {
+                        parent.add_subproject_if_not_exists (item);
+                        proj_progress = true;
+                    } else {
+                        remaining.add (item);
+                    }
+                }
+                pending_subprojects = remaining;
+            }
+            foreach (Objects.Project orphan in pending_subprojects) {
+                orphan.parent_id = "";
+                store.insert_project (orphan);
+            }
+
+            // Create Sections
+            foreach (Objects.Section item in backup.sections) {
+                Objects.Project ? project = store.get_project (item.project_id);
+                if (project != null) {
+                    project.add_section_if_not_exists (item);
                 }
             }
 
-            Services.Store.instance ().insert_attachment (attachment);
+            // Create Items (top-level first, then subtasks in parent-first passes)
+            var pending_subitems = new Gee.ArrayList<Objects.Item> ();
+            foreach (Objects.Item item in backup.items) {
+                if (item.has_parent) {
+                    pending_subitems.add (item);
+                } else if (item.section_id != "") {
+                    Objects.Section ? section = store.get_section (item.section_id);
+                    if (section != null) {
+                        section.add_item_if_not_exists (item);
+                    } else {
+                        Objects.Project ? project = store.get_project (item.project_id);
+                        if (project != null) {
+                            item.section_id = "";
+                            project.add_item_if_not_exists (item);
+                        }
+                    }
+                } else {
+                    Objects.Project ? project = store.get_project (item.project_id);
+                    if (project != null) {
+                        project.add_item_if_not_exists (item);
+                    }
+                }
+            }
+            bool item_progress = true;
+            while (item_progress && pending_subitems.size > 0) {
+                item_progress = false;
+                var remaining = new Gee.ArrayList<Objects.Item> ();
+                foreach (Objects.Item item in pending_subitems) {
+                    Objects.Item ? parent = store.get_item (item.parent_id);
+                    if (parent != null) {
+                        parent.add_item_if_not_exists (item);
+                        item_progress = true;
+                    } else {
+                        remaining.add (item);
+                    }
+                }
+                pending_subitems = remaining;
+            }
+            foreach (Objects.Item orphan in pending_subitems) {
+                orphan.parent_id = "";
+                Objects.Project ? project = store.get_project (orphan.project_id);
+                if (project != null) {
+                    project.add_item_if_not_exists (orphan);
+                }
+            }
+
+            // Restore Reminders
+            foreach (Objects.Reminder reminder in backup.reminders) {
+                if (store.get_item (reminder.item_id) != null) {
+                    store.insert_reminder (reminder);
+                }
+            }
+
+            // Restore Attachments (extract bundled files when restoring a ZIP backup)
+            string attachments_root = Path.build_filename (data_dir, "attachments");
+            foreach (Objects.Attachment attachment in backup.attachments) {
+                if (store.get_item (attachment.item_id) == null) {
+                    continue;
+                }
+
+                if (zip_reader != null && attachment.archive_path != "" && zip_reader.has_entry (attachment.archive_path)) {
+                    try {
+                        string safe_id = Utils.ZipArchive.sanitize_filename (attachment.id);
+                        string safe_name = Utils.ZipArchive.sanitize_filename (
+                            attachment.file_name != "" ? attachment.file_name : "attachment"
+                        );
+                        string dest_path = Path.build_filename (attachments_root, safe_id, safe_name);
+                        zip_reader.extract_entry_to_file (attachment.archive_path, dest_path);
+                        attachment.file_path = File.new_for_path (dest_path).get_uri ();
+                    } catch (Error e) {
+                        warning ("Failed to extract attachment '%s': %s", attachment.file_name, e.message);
+                    }
+                }
+
+                store.insert_attachment (attachment);
+            }
+
+            restore_ok = db.commit_transaction ();
+        }
+
+        if (!restore_ok) {
+            db.rollback_transaction ();
+            if (has_snapshot) {
+                db.restore_database_file (rollback_path);
+                store.reset_cache ();
+            }
+            FileUtils.unlink (rollback_path);
+            backup.unload ();
+            Services.EventBus.get_default ().send_toast (
+                Util.get_default ().create_toast (_("Failed to restore backup; previous data was kept"))
+            );
+            return;
+        }
+
+        // Apply settings only after the restored database committed cleanly.
+        Services.Settings.get_default ().reset_settings ();
+        Services.Settings.get_default ().settings.set_string ("local-inbox-project-id", backup.local_inbox_project_id);
+        Services.Settings.get_default ().settings.set_string ("dated-pages-project-id", backup.dated_pages_project_id);
+
+        if (has_snapshot) {
+            FileUtils.unlink (rollback_path);
         }
 
         backup.unload ();
