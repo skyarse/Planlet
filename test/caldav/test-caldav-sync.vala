@@ -315,18 +315,37 @@ async void test_sync_collection_async () throws GLib.Error {
     yield control_post ("remote-delete", """{"calendar": "tasks", "filename": "race-4.ics"}""");
     yield control_post ("remote-delete", """{"calendar": "tasks", "filename": "sec-1.ics"}""");
 
+    var all_items_filter = Objects.Filters.AllItems.get_default ();
+    all_items_filter.count_update ();
+    int project_count_before = tasks_project.item_count;
+    int all_count_before = all_items_filter.item_count;
+
     bool finished_fired = false;
+    bool project_count_fired = false;
+    bool all_count_fired = false;
     ulong sig_id = tasks_project.sync_finished.connect (() => {
         finished_fired = true;
+    });
+    ulong proj_cnt_id = tasks_project.count_updated.connect (() => {
+        project_count_fired = true;
+    });
+    ulong all_cnt_id = all_items_filter.count_updated.connect (() => {
+        all_count_fired = true;
     });
 
     var client = Services.CalDAV.Core.get_default ().get_client (active_source);
     yield client.sync_tasklist (tasks_project, new GLib.Cancellable ());
     tasks_project.disconnect (sig_id);
+    tasks_project.disconnect (proj_cnt_id);
+    all_items_filter.disconnect (all_cnt_id);
 
     assert_true (finished_fired);
+    assert_true (project_count_fired);
+    assert_true (all_count_fired);
     assert_false (tasks_project.loading);
     assert_false (tasks_project.freeze_update);
+    assert_cmpint (tasks_project.item_count, CompareOperator.EQ, project_count_before - 1);
+    assert_cmpint (all_items_filter.item_count, CompareOperator.EQ, all_count_before - 1);
 
     var edited = Services.Store.instance ().get_item ("race-1");
     assert_nonnull (edited);

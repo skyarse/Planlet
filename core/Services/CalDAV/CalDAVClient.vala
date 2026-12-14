@@ -539,11 +539,16 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 project.update_local ();
             }
 
+            project.freeze_update = false;
             project.count_update ();
             Services.Store.instance ().update_project (project);
         } finally {
             project.loading = false;
-            project.freeze_update = false;
+            if (project.freeze_update) {
+                project.freeze_update = false;
+                project.count_update ();
+                Services.Store.instance ().update_project (project);
+            }
             project.sync_finished ();
         }
     }
