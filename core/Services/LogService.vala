@@ -34,10 +34,7 @@ public class Services.LogService : Object {
         log_path = Path.build_filename (dir, "planlet.log");
 
         try {
-            var dir_file = File.new_for_path (dir);
-            if (!dir_file.query_exists ()) {
-                dir_file.make_directory_with_parents ();
-            }
+            DirUtils.create_with_parents (dir, 0700);
 
             rotate_if_needed ();
 
@@ -45,7 +42,7 @@ public class Services.LogService : Object {
             if (file.query_exists ()) {
                 current_size = file.query_info (FileAttribute.STANDARD_SIZE, FileQueryInfoFlags.NONE).get_size ();
             }
-            stream = file.append_to (FileCreateFlags.NONE);
+            stream = file.append_to (FileCreateFlags.PRIVATE);
         } catch (Error e) {
             warning ("Could not initialize log file: %s", e.message);
         }
@@ -69,7 +66,7 @@ public class Services.LogService : Object {
                     stream = null;
                     rotate_if_needed (true);
                     var file = File.new_for_path (log_path);
-                    stream = file.append_to (FileCreateFlags.NONE);
+                    stream = file.append_to (FileCreateFlags.PRIVATE);
                     current_size = 0;
                 }
                 stream.write (line.data);

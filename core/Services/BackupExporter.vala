@@ -53,6 +53,9 @@ public class Services.BackupExporter : Object {
             if (obj.has_member ("password")) {
                 obj.set_string_member ("password", "");
             }
+            if (obj.has_member ("credentials")) {
+                obj.set_string_member ("credentials", "");
+            }
 
             var gen = new Json.Generator ();
             gen.set_root (root);

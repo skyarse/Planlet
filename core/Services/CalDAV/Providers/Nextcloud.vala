@@ -99,6 +99,12 @@ public class Services.CalDAV.Providers.Nextcloud : Object {
             }
 
             var login_link = root.get_string_member ("login");
+            string? login_scheme = GLib.Uri.parse_scheme (login_link);
+            if (login_scheme == null || (login_scheme.down () != "https" && login_scheme.down () != "http")) {
+                response.status = false;
+                response.error = "Invalid login URL scheme";
+                return response;
+            }
 
             var poll = root.get_object_member ("poll");
             var poll_token = poll.get_string_member ("token");
@@ -111,6 +117,15 @@ public class Services.CalDAV.Providers.Nextcloud : Object {
             int timeout = 20 * 60;
             int interval = 5;
 
+            var token_builder = new Json.Builder ();
+            token_builder.begin_object ();
+            token_builder.set_member_name ("token");
+            token_builder.add_string_value (poll_token);
+            token_builder.end_object ();
+            var token_generator = new Json.Generator ();
+            token_generator.set_root (token_builder.get_root ());
+            string poll_body = token_generator.to_data (null);
+
             while (timeout > 0 && !cancellable.is_cancelled ()) {
                 var poll_msg = new Soup.Message ("POST", poll_endpoint);
                 if (poll_msg == null) {
@@ -118,7 +133,7 @@ public class Services.CalDAV.Providers.Nextcloud : Object {
                 }
 
                 poll_msg.request_headers.append ("User-Agent", Constants.SOUP_USER_AGENT);
-                poll_msg.set_request_body_from_bytes ("application/json", new Bytes ("""{ "token": "%s" }""".printf (poll_token).data));
+                poll_msg.set_request_body_from_bytes ("application/json", new Bytes (poll_body.data));
                 if (ignore_ssl) {
                     poll_msg.accept_certificate.connect (() => {
                         return true;

@@ -399,7 +399,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                     }
 
                     vtodo_content = temp_vtodo.substring (content_start, content_length).strip ();
-                    Services.LogService.get_default ().debug ("CalDAV", "Extracted vtodo_content from CDATA: %s".printf (vtodo_content));
+                    Services.LogService.get_default ().debug ("CalDAV", "Extracted vtodo_content from CDATA (%d bytes)".printf (vtodo_content.length));
                 }
 
 

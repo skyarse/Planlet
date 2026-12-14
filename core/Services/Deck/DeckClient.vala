@@ -44,6 +44,7 @@ public class Services.Deck.DeckClient : Object {
         if (msg == null) {
             throw new GLib.IOError.FAILED ("Invalid URL: %s".printf (url));
         }
+        msg.set_flags (Soup.MessageFlags.NO_REDIRECT);
 
         // Basic Auth
         var credentials = Base64.encode (("%s:%s".printf (username, password)).data);
@@ -120,7 +121,7 @@ public class Services.Deck.DeckClient : Object {
     private async Json.Object send_object_request (string method, string endpoint, string? body = null, bool use_internal = false) throws GLib.Error {
         var msg = build_message (method, endpoint, body, use_internal);
 
-        Services.LogService.get_default ().debug ("Deck", "%s %s%s\nBody: %s".printf (method, use_internal ? internal_base_url : base_url, endpoint, body ?? "(null)"));
+        Services.LogService.get_default ().debug ("Deck", "%s %s%s (%d bytes)".printf (method, use_internal ? internal_base_url : base_url, endpoint, body != null ? body.length : 0));
 
         var bytes = yield session.send_and_read_async (msg, Priority.DEFAULT, null);
         var response = bytes_to_string (bytes);
