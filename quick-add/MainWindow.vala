@@ -47,6 +47,8 @@ public class MainWindow : Adw.ApplicationWindow {
             foreach (Objects.Reminder reminder in reminders) {
                 item.add_reminder (reminder);
             }
+
+            quick_add_widget.is_loading = false;
         }
 
         if (Services.Settings.get_default ().get_boolean ("automatic-reminders-enabled") && item.has_time) {

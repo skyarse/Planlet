@@ -20,10 +20,11 @@
  */
 
 public class Services.ActionManager : Object {
-    public Planify app { get; construct; }
-    public MainWindow window { get; construct; }
+    public weak Planify app { get; construct; }
+    public weak MainWindow window { get; construct; }
 
     public SimpleActionGroup actions { get; construct; }
+    private Utils.SignalMap signal_map = new Utils.SignalMap ();
 
     public const string ACTION_PREFIX = "win.";
     public const string ACTION_QUIT_Q = "action_quit_q";
@@ -130,11 +131,19 @@ public class Services.ActionManager : Object {
 
         enable_typing_accels ();
 
-        Services.EventBus.get_default ().disconnect_typing_accel.connect (disable_typing_accels);
-        Services.EventBus.get_default ().connect_typing_accel.connect (enable_typing_accels);
+        var bus = Services.EventBus.get_default ();
+        signal_map[bus.disconnect_typing_accel.connect (disable_typing_accels)] = bus;
+        signal_map[bus.connect_typing_accel.connect (enable_typing_accels)] = bus;
 
-        Services.EventBus.get_default ().disconnect_all_accels.connect (disable_all_accel);
-        Services.EventBus.get_default ().connect_all_accels.connect (enable_all_accel);
+        signal_map[bus.disconnect_all_accels.connect (disable_all_accel)] = bus;
+        signal_map[bus.connect_all_accels.connect (enable_all_accel)] = bus;
+    }
+
+    public void clean_up () {
+        signal_map.disconnect_all ();
+        if (window != null) {
+            window.insert_action_group ("win", null);
+        }
     }
 
     // Temporarily disable all the accelerators that might interfere with input fields.

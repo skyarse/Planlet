@@ -1791,6 +1791,10 @@ public class Layouts.QuickAddCore : Adw.Bin {
             labels_quick_picker = null;
         }
 
+        if (description_textview != null) {
+            description_textview.cleanup ();
+        }
+
         if (project_picker_button != null) {
             project_picker_button.clean_up ();
         }

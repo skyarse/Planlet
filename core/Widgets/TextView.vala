@@ -20,7 +20,7 @@
  */
 
 public class Widgets.TextView : Gtk.TextView {
-    private Gee.HashMap<ulong, GLib.Object> signal_map = new Gee.HashMap<ulong, GLib.Object> ();
+    private Utils.SignalMap signal_map = new Utils.SignalMap ();
 
     private bool showing_placeholder = false;
 
@@ -58,10 +58,7 @@ public class Widgets.TextView : Gtk.TextView {
         })] = gesture;
 
         destroy.connect (() => {
-            foreach (var entry in signal_map.entries) {
-                entry.value.disconnect (entry.key);
-            }
-            signal_map.clear ();
+            signal_map.disconnect_all ();
         });
 
         update_placeholder_visibility ();

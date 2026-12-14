@@ -39,7 +39,10 @@ fi
 
 # Inherit host GTK 4 desktop styling (font, DPI, decorations, colors) while keeping Planlet settings isolated
 mkdir -p "$XDG_CONFIG_HOME"
-if [ -d "$host_config_home/gtk-4.0" ] && [ ! -e "$XDG_CONFIG_HOME/gtk-4.0" ]; then
+if [ -L "$XDG_CONFIG_HOME/gtk-4.0" ] && [ ! -e "$XDG_CONFIG_HOME/gtk-4.0" ]; then
+    rm -f "$XDG_CONFIG_HOME/gtk-4.0"
+fi
+if [ -d "$host_config_home/gtk-4.0" ] && [ ! -e "$XDG_CONFIG_HOME/gtk-4.0" ] && [ ! -L "$XDG_CONFIG_HOME/gtk-4.0" ]; then
     ln -s "$host_config_home/gtk-4.0" "$XDG_CONFIG_HOME/gtk-4.0"
 fi
 

@@ -691,10 +691,9 @@ public class Objects.Project : Objects.BaseObject {
     }
 
     public void add_section (Objects.Section section) {
-        this._sections.add (section);
-        section.deleted.connect (() => {
-            _sections.remove (section);
-        });
+        if (_sections != null && !_sections.contains (section)) {
+            _sections.add (section);
+        }
     }
 
     public void remove_section (Objects.Section section) {
