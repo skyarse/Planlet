@@ -9,12 +9,20 @@ android {
     namespace = "io.github.skyarse.planlet"
     compileSdk = 35
 
+    val appVersion = System.getenv("PLANLET_VERSION")?.takeIf { it.isNotBlank() } ?: "5.0.0"
+    val verParts = appVersion.split('.').mapNotNull { it.toIntOrNull() }
+    val computedVersionCode = if (verParts.size >= 3) {
+        verParts[0] * 10000 + verParts[1] * 100 + verParts[2]
+    } else {
+        50000
+    }
+
     defaultConfig {
         applicationId = "io.github.skyarse.planlet"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "5.0.0"
+        versionCode = computedVersionCode
+        versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -27,10 +35,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-        }
-        debug {
-            applicationIdSuffix = ".dev"
-            versionNameSuffix = "-dev"
         }
     }
 
