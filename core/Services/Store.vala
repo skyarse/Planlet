@@ -1127,6 +1127,28 @@ public class Services.Store : GLib.Object {
         }
     }
 
+    public bool is_source_visible (string? source_id) {
+        if (source_id == null || source_id == "") {
+            return true;
+        }
+
+        var src = get_source (source_id);
+        return src == null || src.is_visible;
+    }
+
+    public bool is_item_visible (Objects.Item? item) {
+        if (item == null || item.is_deleted || item.is_trash || item.was_archived ()) {
+            return false;
+        }
+
+        var proj = get_project (item.project_id);
+        if (proj == null || proj.is_deleted || proj.is_archived) {
+            return false;
+        }
+
+        return is_source_visible (proj.source_id);
+    }
+
     public Gee.ArrayList<Objects.Item> get_items_by_date (GLib.DateTime date, bool checked = true) {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
@@ -1144,7 +1166,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (!item.has_due && item.checked == checked) {
+                if (is_item_visible (item) && !item.has_due && item.checked == checked) {
                     return_value.add (item);
                 }
             }
@@ -1157,7 +1179,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null && item.has_due && item.due.is_recurring && item.checked == checked && !item.was_archived ()) {
+                if (is_item_visible (item) && item.has_due && item.due.is_recurring && item.checked == checked) {
                     return_value.add (item);
                 }
             }
@@ -1196,7 +1218,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null && item.pinned && item.checked == checked && !item.was_archived ()) {
+                if (is_item_visible (item) && item.pinned && item.checked == checked) {
                     return_value.add (item);
                 }
             }
@@ -1209,7 +1231,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null && item.priority == priority && item.checked == checked && !item.was_archived ()) {
+                if (is_item_visible (item) && item.priority == priority && item.checked == checked) {
                     return_value.add (item);
                 }
             }
@@ -1222,7 +1244,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null && item.checked && !item.was_archived ()) {
+                if (is_item_visible (item) && item.checked) {
                     return_value.add (item);
                 }
             }
@@ -1235,7 +1257,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null && item.has_label (label.id) && item.checked == checked && !item.was_archived ()) {
+                if (is_item_visible (item) && item.has_label (label.id) && item.checked == checked) {
                     return_value.add (item);
                 }
             }
@@ -1248,7 +1270,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null && item.labels.size <= 0 && item.checked == checked && !item.was_archived ()) {
+                if (is_item_visible (item) && item.labels.size <= 0 && item.checked == checked) {
                     return_value.add (item);
                 }
             }
@@ -1262,9 +1284,8 @@ public class Services.Store : GLib.Object {
         var now = new GLib.DateTime.now_local ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null &&
+                if (is_item_visible (item) &&
                     item.has_due &&
-                    !item.was_archived () &&
                     item.checked == checked &&
                     item.due.datetime.compare (now) > 0) {
                     return_value.add (item);
@@ -1279,8 +1300,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null &&
-                    !item.was_archived () &&
+                if (is_item_visible (item) &&
                     item.checked == checked &&
                     !item.has_parent) {
                     return_value.add (item);
@@ -1292,7 +1312,7 @@ public class Services.Store : GLib.Object {
     }
 
     public bool valid_item_by_date (Objects.Item item, GLib.DateTime date, bool checked = true) {
-        if (item == null || !item.has_due || item.was_archived ()) {
+        if (!is_item_visible (item) || !item.has_due) {
             return false;
         }
 
@@ -1300,7 +1320,7 @@ public class Services.Store : GLib.Object {
     }
 
     public bool valid_item_by_date_range (Objects.Item item, GLib.DateTime start_date, GLib.DateTime end_date, bool checked = true) {
-        if (item == null || !item.has_due || item.was_archived ()) {
+        if (!is_item_visible (item) || !item.has_due) {
             return false;
         }
 
@@ -1312,7 +1332,7 @@ public class Services.Store : GLib.Object {
     }
 
     public bool valid_item_by_month (Objects.Item item, GLib.DateTime date, bool checked = true) {
-        if (item == null || !item.has_due || item.was_archived ()) {
+        if (!is_item_visible (item) || !item.has_due) {
             return false;
         }
 
@@ -1325,9 +1345,8 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null &&
+                if (is_item_visible (item) &&
                     item.has_due &&
-                    !item.was_archived () &&
                     item.checked == checked &&
                     item.due.datetime.compare (date_now) < 0 &&
                     !Utils.Datetime.is_same_day (item.due.datetime, date_now)) {
@@ -1340,7 +1359,7 @@ public class Services.Store : GLib.Object {
     }
 
     public bool valid_item_by_overdue (Objects.Item item, GLib.DateTime date, bool checked = true) {
-        if (item == null || !item.has_due || item.was_archived ()) {
+        if (!is_item_visible (item) || !item.has_due) {
             return false;
         }
 
@@ -1398,7 +1417,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (Objects.Item item in items) {
-                if (item != null && item.has_labels () && !item.completed && !item.was_archived ()) {
+                if (is_item_visible (item) && item.has_labels () && !item.completed) {
                     return_value.add (item);
                 }
             }
@@ -1465,7 +1484,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Label> return_value = new Gee.ArrayList<Objects.Label> ();
         lock (_labels) {
             foreach (var label in labels) {
-                if (search_text.down () in label.name.down ()) {
+                if (is_source_visible (label.source_id) && search_text.down () in label.name.down ()) {
                     return_value.add (label);
                 }
             }
@@ -1482,7 +1501,7 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Project> return_value = new Gee.ArrayList<Objects.Project> ();
         lock (_projects) {
             foreach (var project in projects) {
-                if (search_text.down () in project.name.down () && !project.is_archived) {
+                if (search_text.down () in project.name.down () && !project.is_archived && !project.is_deleted && is_source_visible (project.source_id)) {
                     return_value.add (project);
                 }
             }
@@ -1495,7 +1514,9 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Section> return_value = new Gee.ArrayList<Objects.Section> ();
         lock (_sections) {
             foreach (var section in sections) {
-                if (search_text.down () in section.name.down () && !section.was_archived ()) {
+                var proj = get_project (section.project_id);
+                if (proj != null && !proj.is_deleted && is_source_visible (proj.source_id) &&
+                    search_text.down () in section.name.down () && !section.was_archived ()) {
                     return_value.add (section);
                 }
             }
@@ -1521,8 +1542,8 @@ public class Services.Store : GLib.Object {
         Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
         lock (_items) {
             foreach (var item in items) {
-                if (!item.checked && !item.was_archived () && (search_text.down () in item.content.down () ||
-                                                               search_text.down () in item.description.down ())) {
+                if (is_item_visible (item) && !item.checked && (search_text.down () in item.content.down () ||
+                                                                search_text.down () in item.description.down ())) {
                     return_value.add (item);
                 }
             }

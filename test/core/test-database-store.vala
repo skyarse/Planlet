@@ -642,6 +642,93 @@ void test_import_labeled_item_and_offline_queue_revision () {
     assert_cmpint (db.get_all_queue ("caldav-oq").size, CompareOperator.EQ, 0);
 }
 
+void test_hidden_source_and_orphan_visibility () {
+    var store = Services.Store.instance ();
+    var all_items = Objects.Filters.AllItems.get_default ();
+    var labels_filter = Objects.Filters.Labels.get_default ();
+    var completed_filter = Objects.Filters.Completed.get_default ();
+
+    var hidden_src = new Objects.Source ();
+    hidden_src.id = "src-hidden-vis";
+    hidden_src.source_type = SourceType.LOCAL;
+    hidden_src.display_name = "Hidden Local";
+    hidden_src.is_visible = false;
+    store.insert_source (hidden_src);
+
+    var hidden_proj = new Objects.Project ();
+    hidden_proj.id = "proj-hidden-vis";
+    hidden_proj.name = "Meet Planlet";
+    hidden_proj.source_id = hidden_src.id;
+    store.insert_project (hidden_proj);
+
+    var hidden_lbl = new Objects.Label ();
+    hidden_lbl.id = "lbl-hidden-vis";
+    hidden_lbl.name = "HiddenTag";
+    hidden_lbl.source_id = hidden_src.id;
+    store.insert_label (hidden_lbl);
+
+    all_items.count_update ();
+    labels_filter.count_update ();
+    completed_filter.count_update ();
+    int base_all = all_items.item_count;
+    int base_labels = labels_filter.item_count;
+    int base_completed = completed_filter.item_count;
+
+    var hidden_item = new Objects.Item ();
+    hidden_item.id = "item-hidden-vis-1";
+    hidden_item.project_id = hidden_proj.id;
+    hidden_item.content = "Hidden tutorial task xyzzy";
+    hidden_item.pinned = true;
+    hidden_item.labels.add (hidden_lbl);
+    store.insert_item (hidden_item);
+
+    var hidden_done = new Objects.Item ();
+    hidden_done.id = "item-hidden-vis-done";
+    hidden_done.project_id = hidden_proj.id;
+    hidden_done.content = "Hidden completed task";
+    hidden_done.checked = true;
+    store.insert_item (hidden_done);
+
+    // Hidden source items must not pollute global filters, counts, or search.
+    assert_false (store.is_item_visible (hidden_item));
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels);
+    assert_cmpint (completed_filter.item_count, CompareOperator.EQ, base_completed);
+    assert_cmpint (store.get_all_items_by_search ("xyzzy").size, CompareOperator.EQ, 0);
+    assert_cmpint (store.get_all_projects_by_search ("Meet Planlet").size, CompareOperator.EQ, 0);
+
+    // Making the source visible updates global filter counts immediately via source_updated.
+    hidden_src.is_visible = true;
+    store.update_source (hidden_src);
+    assert_true (store.is_item_visible (hidden_item));
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all + 1);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels + 1);
+    assert_cmpint (completed_filter.item_count, CompareOperator.EQ, base_completed + 1);
+    assert_cmpint (store.get_all_items_by_search ("xyzzy").size, CompareOperator.EQ, 1);
+
+    // Hiding the source again removes them from counts and search immediately.
+    hidden_src.is_visible = false;
+    store.update_source (hidden_src);
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels);
+    assert_cmpint (completed_filter.item_count, CompareOperator.EQ, base_completed);
+    assert_cmpint (store.get_all_items_by_search ("xyzzy").size, CompareOperator.EQ, 0);
+
+    // Orphaned item (project_id does not exist in Store) is also excluded and does not crash filters.
+    var orphan = new Objects.Item ();
+    orphan.id = "item-orphan-vis";
+    orphan.project_id = "proj-does-not-exist";
+    orphan.content = "Orphan ghost task qqqq";
+    orphan.labels.add (hidden_lbl);
+    store.insert_item (orphan);
+
+    assert_false (store.is_item_visible (orphan));
+    assert_cmpint (all_items.item_count, CompareOperator.EQ, base_all);
+    assert_cmpint (labels_filter.item_count, CompareOperator.EQ, base_labels);
+    assert_cmpint (store.get_all_items_by_search ("qqqq").size, CompareOperator.EQ, 0);
+    store.delete_item (orphan);
+}
+
 int main (string[] args) {
     try {
         test_tmp_root = DirUtils.make_tmp ("planlet-db-test-XXXXXX");
@@ -672,6 +759,7 @@ int main (string[] args) {
     Test.add_func ("/core/db/labels_unique_per_source_and_get_item_by_id", test_labels_unique_per_source_and_get_item_by_id);
     Test.add_func ("/core/db/recurrence_from_completion_and_reset", test_recurrence_from_completion_and_reset);
     Test.add_func ("/core/db/import_labeled_item_and_offline_queue_revision", test_import_labeled_item_and_offline_queue_revision);
+    Test.add_func ("/core/db/hidden_source_and_orphan_visibility", test_hidden_source_and_orphan_visibility);
 
     return Test.run ();
 }

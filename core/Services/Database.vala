@@ -1157,21 +1157,8 @@ public class Services.Database : GLib.Object {
     }
 
     public void delete_project_db (Objects.Project project) {
-        Sqlite.Statement stmt;
-
-        sql = """
-            DELETE FROM Projects WHERE id=$id;
-            DELETE FROM Items WHERE project_id=$item_project_id;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-        set_parameter_str (stmt, "$id", project.id);
-        set_parameter_str (stmt, "$section_project_id", project.id);
-        set_parameter_str (stmt, "$item_project_id", project.id);
-
-        if (stmt.step () != Sqlite.DONE) {
-            warning ("Error: %d: %s", db.errcode (), db.errmsg ());
-        }
+        delete_project (project);
+        delete_all_items_by_project (project);
     }
 
     public bool update_project (Objects.Project project) {

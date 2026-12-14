@@ -140,40 +140,61 @@ public class Objects.Filters.Priority : Objects.BaseObject {
         view_id = "priority-%d".printf (priority);
 
 
-        Services.Store.instance ().item_added.connect ((item, updated) => {
-            if (!item.project.freeze_update) {
+        var store = Services.Store.instance ();
+        store.item_added.connect ((item, updated) => {
+            if (item.project == null || !item.project.freeze_update) {
                 count_update ();
             }
         });
 
-        Services.Store.instance ().item_deleted.connect ((item) => {
-            if (!item.project.freeze_update) {
+        store.item_deleted.connect ((item) => {
+            if (item.project == null || !item.project.freeze_update) {
                 count_update ();
             }
         });
 
-        Services.Store.instance ().item_archived.connect ((item) => {
-            if (!item.project.freeze_update) {
+        store.item_archived.connect ((item) => {
+            if (item.project == null || !item.project.freeze_update) {
                 count_update ();
             }
         });
 
-        Services.Store.instance ().item_unarchived.connect ((item) => {
-            if (!item.project.freeze_update) {
+        store.item_unarchived.connect ((item) => {
+            if (item.project == null || !item.project.freeze_update) {
                 count_update ();
             }
         });
 
-        Services.Store.instance ().item_updated.connect ((item, update_id) => {
-            if (!item.project.freeze_update) {
+        store.item_updated.connect ((item, update_id) => {
+            if (item.project == null || !item.project.freeze_update) {
                 count_update ();
             }
         });
 
-        Services.Store.instance ().project_updated.connect ((project) => {
+        store.project_updated.connect ((project) => {
             if (!project.freeze_update) {
                 count_update ();
             }
+        });
+
+        store.project_deleted.connect (() => {
+            count_update ();
+        });
+
+        store.project_archived.connect (() => {
+            count_update ();
+        });
+
+        store.project_unarchived.connect (() => {
+            count_update ();
+        });
+
+        store.source_updated.connect (() => {
+            count_update ();
+        });
+
+        store.source_deleted.connect (() => {
+            count_update ();
         });
     }
 

@@ -128,6 +128,11 @@ public class Objects.Label : Objects.BaseObject {
                 label_count_updated ();
             }
         })] = store;
+
+        store_signals[store.source_updated.connect ((source) => {
+            _label_count = update_label_count ();
+            label_count_updated ();
+        })] = store;
     }
 
     public void disconnect_store_signals () {
