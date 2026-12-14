@@ -206,7 +206,7 @@ class SyncRepository(
         saveTask(updated, existing.projectId)
     }
 
-    suspend fun deleteTask(taskId: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteTask(taskId: String): Unit = withContext(Dispatchers.IO) {
         val task = dao.getTask(taskId) ?: return@withContext
         val subtasks = dao.getSubtasks(taskId)
         for (sub in subtasks) {
