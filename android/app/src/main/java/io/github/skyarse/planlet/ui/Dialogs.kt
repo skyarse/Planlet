@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -45,13 +44,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.AccountEntity
 import io.github.skyarse.planlet.data.AppLanguage
+import io.github.skyarse.planlet.data.ProjectEntity
 import io.github.skyarse.planlet.data.ThemeMode
 import io.github.skyarse.planlet.data.UserSettings
 import kotlinx.coroutines.launch
@@ -149,21 +148,29 @@ fun CalDavConnectDialog(
 }
 
 @Composable
-fun CreateProjectDialog(
+fun ProjectDialog(
+    existingProject: ProjectEntity?,
     accounts: List<AccountEntity>,
     defaultAccountId: String?,
     onDismiss: () -> Unit,
-    onCreate: (accountId: String?, name: String, emoji: String, colorHex: String, description: String) -> Unit
+    onCreate: (accountId: String?, name: String, emoji: String, colorHex: String, description: String) -> Unit,
+    onUpdate: (ProjectEntity) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var emoji by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableStateOf(PlanletColors.ProjectPalette.first()) }
-    var selectedAccountId by remember { mutableStateOf(defaultAccountId ?: accounts.firstOrNull()?.id) }
+    var name by remember(existingProject?.id) { mutableStateOf(existingProject?.name ?: "") }
+    var emoji by remember(existingProject?.id) { mutableStateOf(existingProject?.emoji ?: "") }
+    var description by remember(existingProject?.id) { mutableStateOf(existingProject?.description ?: "") }
+    var selectedColor by remember(existingProject?.id) {
+        mutableStateOf(existingProject?.colorHex?.takeIf { it.isNotBlank() } ?: PlanletColors.ProjectPalette.first())
+    }
+    var selectedAccountId by remember(existingProject?.id) {
+        mutableStateOf(existingProject?.accountId ?: defaultAccountId ?: accounts.firstOrNull()?.id)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.action_add_project)) },
+        title = {
+            Text(stringResource(if (existingProject == null) R.string.action_add_project else R.string.action_edit_project))
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -193,10 +200,10 @@ fun CreateProjectDialog(
                 ) {
                     PlanletColors.ProjectPalette.forEach { hex ->
                         val c = parseColorHexOrNull(hex) ?: PlanletColors.PrimaryBlue
-                        val selected = selectedColor == hex
+                        val selected = selectedColor.equals(hex, ignoreCase = true)
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(26.dp)
                                 .clip(CircleShape)
                                 .background(c)
                                 .then(
@@ -207,7 +214,7 @@ fun CreateProjectDialog(
                         )
                     }
                 }
-                if (accounts.isNotEmpty()) {
+                if (existingProject == null && accounts.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = selectedAccountId == null,
@@ -229,7 +236,18 @@ fun CreateProjectDialog(
             Button(
                 enabled = name.isNotBlank(),
                 onClick = {
-                    onCreate(selectedAccountId, name, emoji, selectedColor, description)
+                    if (existingProject != null) {
+                        onUpdate(
+                            existingProject.copy(
+                                name = name.trim(),
+                                emoji = emoji.trim(),
+                                colorHex = selectedColor,
+                                description = description.trim()
+                            )
+                        )
+                    } else {
+                        onCreate(selectedAccountId, name, emoji, selectedColor, description)
+                    }
                     onDismiss()
                 }
             ) { Text(stringResource(R.string.action_save)) }
@@ -287,7 +305,9 @@ fun SettingsSheet(
     onSyncIntervalChange: (Int) -> Unit,
     onNotificationsChange: (Boolean) -> Unit,
     onConnectAccountClick: () -> Unit,
-    onDisconnectAccount: (String) -> Unit
+    onDisconnectAccount: (String) -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -299,9 +319,9 @@ fun SettingsSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.titleMedium)
 
             // Theme
             Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleSmall)
@@ -367,12 +387,40 @@ fun SettingsSheet(
 
             HorizontalDivider()
 
+            // Backup export / import
+            Text(stringResource(R.string.settings_backup), style = MaterialTheme.typography.titleSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onExportBackup()
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.settings_backup_export))
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onImportBackup()
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.settings_backup_import))
+                }
+            }
+
+            HorizontalDivider()
+
             // Connected accounts
             Text(stringResource(R.string.settings_accounts), style = MaterialTheme.typography.titleSmall)
             if (accounts.isEmpty()) {
                 Text(
                     stringResource(R.string.settings_no_accounts),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -383,7 +431,7 @@ fun SettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(acc.displayName, style = MaterialTheme.typography.bodyLarge)
+                            Text(acc.displayName, style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 acc.serverUrl,
                                 style = MaterialTheme.typography.bodySmall,

@@ -3,6 +3,7 @@ package io.github.skyarse.planlet
 import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
@@ -18,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -27,40 +29,117 @@ import io.github.skyarse.planlet.notifications.ReminderScheduler
 import io.github.skyarse.planlet.ui.PlanletScreen
 import io.github.skyarse.planlet.ui.PlanletTheme
 import io.github.skyarse.planlet.ui.PlanletViewModel
+import io.github.skyarse.planlet.widget.PlanletWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val viewModel: PlanletViewModel by viewModels()
+    private val pendingTaskIdState = mutableStateOf<String?>(null)
+    private val pendingQuickAddState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val initialTaskId = intent?.getStringExtra(ReminderScheduler.EXTRA_TASK_ID)
+        consumeIntent(intent)
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            var pendingTaskId by remember { mutableStateOf(initialTaskId) }
+            val scope = rememberCoroutineScope()
+            var statusMessage by remember { mutableStateOf<String?>(null) }
 
             val notifLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
-                onResult = { /* User choice respected by ReminderReceiver */ }
+                onResult = { }
+            )
+
+            val exportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json"),
+                onResult = { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    scope.launch {
+                        try {
+                            val json = viewModel.exportBackupJson()
+                            withContext(Dispatchers.IO) {
+                                contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(json.toByteArray(Charsets.UTF_8))
+                                }
+                            }
+                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            statusMessage = res.getString(R.string.backup_exported_toast)
+                        } catch (e: Exception) {
+                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            statusMessage = res.getString(R.string.backup_error_toast, e.message ?: "I/O")
+                        }
+                    }
+                }
+            )
+
+            val importLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+                onResult = { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    scope.launch {
+                        try {
+                            val json = withContext(Dispatchers.IO) {
+                                contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                    ?: ""
+                            }
+                            val importedCount = viewModel.importBackupJson(json)
+                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            statusMessage = res.getString(R.string.backup_imported_toast, importedCount)
+                        } catch (e: Exception) {
+                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            statusMessage = res.getString(R.string.backup_error_toast, e.message ?: "JSON")
+                        }
+                    }
+                }
             )
 
             LocalizedContent(language = uiState.settings.language) {
                 PlanletTheme(themeMode = uiState.settings.themeMode) {
                     PlanletScreen(
                         uiState = uiState,
-                        openTaskIdOnLaunch = pendingTaskId,
-                        onConsumedLaunchTask = { pendingTaskId = null },
+                        openTaskIdOnLaunch = pendingTaskIdState.value,
+                        onConsumedLaunchTask = { pendingTaskIdState.value = null },
+                        openQuickAddOnLaunch = pendingQuickAddState.value,
+                        onConsumedQuickAdd = { pendingQuickAddState.value = false },
+                        externalStatusMessage = statusMessage,
+                        onConsumedStatusMessage = { statusMessage = null },
                         viewModel = viewModel,
                         onRequestNotificationPermission = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
+                        },
+                        onExportBackup = {
+                            exportLauncher.launch("planlet-backup-${LocalDate.now()}.json")
+                        },
+                        onImportBackup = {
+                            importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         }
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(intent: Intent?) {
+        if (intent == null) return
+        val taskId = intent.getStringExtra(ReminderScheduler.EXTRA_TASK_ID)
+        if (!taskId.isNullOrBlank()) {
+            pendingTaskIdState.value = taskId
+        }
+        if (intent.getBooleanExtra(PlanletWidgetProvider.EXTRA_QUICK_ADD, false)) {
+            pendingQuickAddState.value = true
         }
     }
 }

@@ -12,6 +12,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 data class DavPropstat(
     val statusCode: Int,
     val displayName: String?,
+    val emailAddress: String?,
     val calendarColor: String?,
     val calendarDescription: String?,
     val syncToken: String?,
@@ -75,6 +76,7 @@ object DavXml {
                     DavPropstat(
                         statusCode = psStatus,
                         displayName = directChildText(prop, "displayname")?.trim(),
+                        emailAddress = directChildText(prop, "email-address")?.trim(),
                         calendarColor = directChildText(prop, "calendar-color")?.trim(),
                         calendarDescription = directChildText(prop, "calendar-description")?.trim(),
                         syncToken = directChildText(prop, "sync-token")?.trim(),
@@ -243,6 +245,7 @@ object DavXml {
     private fun emptyPropstat(statusCode: Int) = DavPropstat(
         statusCode = statusCode,
         displayName = null,
+        emailAddress = null,
         calendarColor = null,
         calendarDescription = null,
         syncToken = null,

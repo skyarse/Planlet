@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_add_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_new_task_short"
+        android:shortcutLongLabel="@string/shortcut_new_task_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.skyarse.planlet"
+            android:targetClass="io.github.skyarse.planlet.MainActivity">
+            <extra android:name="planlet_quick_add" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

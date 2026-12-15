@@ -15,6 +15,7 @@ import io.github.skyarse.planlet.data.ThemeMode
 import io.github.skyarse.planlet.data.UserSettings
 import io.github.skyarse.planlet.sync.SyncState
 import io.github.skyarse.planlet.sync.SyncWorker
+import io.github.skyarse.planlet.sync.TaskToggleResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,13 @@ sealed interface NavDestination {
     data class Label(val name: String) : NavDestination
 }
 
+enum class SortOrder {
+    DEFAULT,
+    DUE_DATE,
+    PRIORITY,
+    TITLE
+}
+
 data class QuickFilterCounts(
     val inbox: Int = 0,
     val today: Int = 0,
@@ -48,6 +56,9 @@ data class QuickFilterCounts(
 data class PlanletUiState(
     val destination: NavDestination = NavDestination.Today,
     val searchQuery: String = "",
+    val sortOrder: SortOrder = SortOrder.DEFAULT,
+    val selectedLabelFilter: String? = null,
+    val isKanbanMode: Boolean = false,
     val accounts: List<AccountEntity> = emptyList(),
     val projects: List<ProjectEntity> = emptyList(),
     val sections: List<SectionEntity> = emptyList(),
@@ -64,6 +75,13 @@ data class PlanletUiState(
     fun subtasksOf(parentId: String): List<TaskEntity> =
         allTasks.filter { it.parentId == parentId }
 
+    fun labelsInProject(projectId: String): List<String> =
+        allTasks
+            .filter { !it.checked && it.projectId == projectId && it.parentId.isNullOrBlank() }
+            .flatMap { it.labelsList() }
+            .distinct()
+            .sortedBy { it.lowercase() }
+
     fun visibleTopLevelTasks(todayIso: String = LocalDate.now().toString()): List<TaskEntity> {
         val q = searchQuery.trim().lowercase()
         val base = allTasks.filter { it.parentId.isNullOrBlank() }
@@ -71,34 +89,72 @@ data class PlanletUiState(
             NavDestination.Inbox -> base.filter { !it.checked && it.projectId == LocalIds.INBOX_PROJECT_ID }
             NavDestination.Today -> base.filter { !it.checked && !it.dueDateIso.isNullOrBlank() && it.dueDateIso <= todayIso }
             NavDestination.Upcoming -> base.filter { !it.checked && !it.dueDateIso.isNullOrBlank() && it.dueDateIso >= todayIso }
-                .sortedWith(compareBy<TaskEntity> { it.dueDateIso }.thenBy { it.dueEpochMs ?: Long.MAX_VALUE })
-            NavDestination.Completed -> base.filter { it.checked }
-                .sortedByDescending { it.completedAtEpochMs ?: it.updatedAtEpochMs }
+            NavDestination.Completed -> allTasks.filter { it.checked }
             NavDestination.AllTasks -> base.filter { !it.checked }
             is NavDestination.Project -> base.filter { !it.checked && it.projectId == dest.projectId }
             is NavDestination.Label -> base.filter { !it.checked && dest.name in it.labelsList() }
             NavDestination.Labels -> emptyList()
         }
-        if (q.isEmpty()) return filtered
-        return filtered.filter { task ->
+
+        val labelFiltered = if (!selectedLabelFilter.isNullOrBlank() && destination is NavDestination.Project) {
+            filtered.filter { selectedLabelFilter in it.labelsList() }
+        } else {
+            filtered
+        }
+
+        val searched = if (q.isEmpty()) labelFiltered else labelFiltered.filter { task ->
             task.title.lowercase().contains(q) ||
                 task.description.lowercase().contains(q) ||
                 task.labelsCsv.lowercase().contains(q)
         }
+
+        return applySort(searched)
+    }
+
+    private fun applySort(items: List<TaskEntity>): List<TaskEntity> = when (sortOrder) {
+        SortOrder.DEFAULT -> when (destination) {
+            NavDestination.Upcoming -> items.sortedWith(
+                compareBy<TaskEntity> { it.dueDateIso ?: "9999-99-99" }
+                    .thenBy { it.dueEpochMs ?: Long.MAX_VALUE }
+            )
+            NavDestination.Completed -> items.sortedByDescending { it.completedAtEpochMs ?: it.updatedAtEpochMs }
+            else -> items
+        }
+        SortOrder.DUE_DATE -> items.sortedWith(
+            compareByDescending<TaskEntity> { it.pinned }
+                .thenBy { it.dueDateIso == null }
+                .thenBy { it.dueDateIso ?: "9999-99-99" }
+                .thenBy { it.dueEpochMs ?: Long.MAX_VALUE }
+        )
+        SortOrder.PRIORITY -> items.sortedWith(
+            compareByDescending<TaskEntity> { it.pinned }
+                .thenByDescending { it.priority }
+                .thenBy { it.dueDateIso ?: "9999-99-99" }
+        )
+        SortOrder.TITLE -> items.sortedWith(
+            compareByDescending<TaskEntity> { it.pinned }
+                .thenBy { it.title.lowercase() }
+        )
     }
 }
+
+private data class ViewControls(
+    val destination: NavDestination = NavDestination.Today,
+    val searchQuery: String = "",
+    val sortOrder: SortOrder = SortOrder.DEFAULT,
+    val selectedLabelFilter: String? = null,
+    val isKanbanMode: Boolean = false
+)
 
 class PlanletViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PlanletApp
     private val repo = app.repository
     private val prefs = app.preferences
 
-    private val _destination = MutableStateFlow<NavDestination>(NavDestination.Today)
-    private val _searchQuery = MutableStateFlow("")
+    private val _controls = MutableStateFlow(ViewControls())
 
     val uiState: StateFlow<PlanletUiState> = combine(
-        _destination,
-        _searchQuery,
+        _controls,
         repo.accounts,
         repo.projects,
         repo.sections,
@@ -107,25 +163,24 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         repo.pendingOpsCount,
         prefs.settings
     ) { arr ->
+        val controls = arr[0] as ViewControls
         @Suppress("UNCHECKED_CAST")
-        val dest = arr[0] as NavDestination
-        val query = arr[1] as String
+        val accounts = arr[1] as List<AccountEntity>
         @Suppress("UNCHECKED_CAST")
-        val accounts = arr[2] as List<AccountEntity>
+        val projects = arr[2] as List<ProjectEntity>
         @Suppress("UNCHECKED_CAST")
-        val projects = arr[3] as List<ProjectEntity>
+        val sections = arr[3] as List<SectionEntity>
         @Suppress("UNCHECKED_CAST")
-        val sections = arr[4] as List<SectionEntity>
-        @Suppress("UNCHECKED_CAST")
-        val tasks = arr[5] as List<TaskEntity>
-        val syncState = arr[6] as SyncState
-        val pendingCount = arr[7] as Int
-        val settings = arr[8] as UserSettings
+        val tasks = arr[4] as List<TaskEntity>
+        val syncState = arr[5] as SyncState
+        val pendingCount = arr[6] as Int
+        val settings = arr[7] as UserSettings
 
         val todayIso = LocalDate.now().toString()
         val topLevel = tasks.filter { it.parentId.isNullOrBlank() }
         val activeTopLevel = topLevel.filter { !it.checked }
-        val projectCounts = activeTopLevel.groupingBy { it.projectId }.eachCount()
+        // Match desktop Planlet: project sidebar counts and Completed include subtasks
+        val projectCounts = tasks.filter { !it.checked }.groupingBy { it.projectId }.eachCount()
 
         val labelCounts = LinkedHashMap<String, Int>()
         for (t in activeTopLevel) {
@@ -141,13 +196,16 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
             todayHasOverdue = todayTasks.any { (it.dueDateIso ?: "") < todayIso },
             upcoming = activeTopLevel.count { !it.dueDateIso.isNullOrBlank() && it.dueDateIso >= todayIso },
             labels = activeTopLevel.count { it.labelsList().isNotEmpty() },
-            completed = topLevel.count { it.checked },
+            completed = tasks.count { it.checked },
             allTasks = activeTopLevel.size
         )
 
         PlanletUiState(
-            destination = dest,
-            searchQuery = query,
+            destination = controls.destination,
+            searchQuery = controls.searchQuery,
+            sortOrder = controls.sortOrder,
+            selectedLabelFilter = controls.selectedLabelFilter,
+            isKanbanMode = controls.isKanbanMode,
             accounts = accounts,
             projects = projects,
             sections = sections,
@@ -168,11 +226,30 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectDestination(dest: NavDestination) {
-        _destination.value = dest
+        _controls.value = _controls.value.copy(
+            destination = dest,
+            selectedLabelFilter = null,
+            isKanbanMode = if (dest is NavDestination.Project) _controls.value.isKanbanMode else false
+        )
     }
 
     fun setSearchQuery(query: String) {
-        _searchQuery.value = query
+        _controls.value = _controls.value.copy(searchQuery = query)
+    }
+
+    fun setSortOrder(order: SortOrder) {
+        _controls.value = _controls.value.copy(sortOrder = order)
+    }
+
+    fun setLabelFilter(label: String?) {
+        val current = _controls.value.selectedLabelFilter
+        _controls.value = _controls.value.copy(
+            selectedLabelFilter = if (current == label) null else label
+        )
+    }
+
+    fun toggleKanbanMode() {
+        _controls.value = _controls.value.copy(isKanbanMode = !_controls.value.isKanbanMode)
     }
 
     fun triggerSync() {
@@ -187,9 +264,9 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     fun disconnectAccount(accountId: String) {
         viewModelScope.launch {
             repo.disconnectAccount(accountId)
-            val current = _destination.value
+            val current = _controls.value.destination
             if (current is NavDestination.Project) {
-                _destination.value = NavDestination.Today
+                _controls.value = _controls.value.copy(destination = NavDestination.Today)
             }
         }
     }
@@ -200,9 +277,18 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    suspend fun toggleTaskCheckedResult(taskId: String, checked: Boolean): TaskToggleResult? =
+        repo.toggleTaskChecked(taskId, checked)
+
     fun toggleTaskChecked(taskId: String, checked: Boolean) {
         viewModelScope.launch {
             repo.toggleTaskChecked(taskId, checked)
+        }
+    }
+
+    fun moveTaskToSection(taskId: String, sectionId: String?) {
+        viewModelScope.launch {
+            repo.moveTaskToSection(taskId, sectionId)
         }
     }
 
@@ -243,18 +329,29 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         if (name.isBlank()) return
         viewModelScope.launch {
             val created = repo.createProject(accountId, name, emoji, colorHex, description)
-            _destination.value = NavDestination.Project(created.id)
+            _controls.value = _controls.value.copy(destination = NavDestination.Project(created.id))
+        }
+    }
+
+    fun updateProject(project: ProjectEntity) {
+        if (project.name.isBlank()) return
+        viewModelScope.launch {
+            repo.updateProject(project)
         }
     }
 
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
             repo.deleteProject(projectId)
-            if (_destination.value == NavDestination.Project(projectId)) {
-                _destination.value = NavDestination.Today
+            if (_controls.value.destination == NavDestination.Project(projectId)) {
+                _controls.value = _controls.value.copy(destination = NavDestination.Today)
             }
         }
     }
+
+    suspend fun exportBackupJson(): String = repo.exportBackupJson()
+
+    suspend fun importBackupJson(json: String): Int = repo.importBackupJson(json)
 
     fun setThemeMode(mode: ThemeMode) {
         prefs.setThemeMode(mode)

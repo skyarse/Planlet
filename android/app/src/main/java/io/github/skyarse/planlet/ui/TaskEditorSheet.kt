@@ -18,11 +18,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.AlertDialog
@@ -57,8 +59,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.caldav.VtodoCodec
@@ -66,12 +70,15 @@ import io.github.skyarse.planlet.data.LocalIds
 import io.github.skyarse.planlet.data.ProjectEntity
 import io.github.skyarse.planlet.data.SectionEntity
 import io.github.skyarse.planlet.data.TaskEntity
+import io.github.skyarse.planlet.util.MarkdownFormatter
+import io.github.skyarse.planlet.util.SmartDateParser
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -94,6 +101,7 @@ fun TaskEditorSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val zone = remember { ZoneId.systemDefault() }
+    val uriHandler = LocalUriHandler.current
 
     var title by remember(existingTask?.id) { mutableStateOf(existingTask?.title ?: "") }
     var notes by remember(existingTask?.id) { mutableStateOf(existingTask?.description ?: "") }
@@ -137,6 +145,9 @@ fun TaskEditorSheet(
     var showReminderMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
+    val smartDateMatch = remember(title) { SmartDateParser.parse(title) }
+    val noteUrls = remember(notes) { MarkdownFormatter.extractUrls(notes) }
+
     val projectSections = remember(sections, projectId) {
         sections.filter { it.projectId == projectId }
     }
@@ -152,8 +163,8 @@ fun TaskEditorSheet(
                 .fillMaxWidth()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -162,7 +173,7 @@ fun TaskEditorSheet(
             ) {
                 Text(
                     text = stringResource(if (existingTask == null) R.string.task_new else R.string.task_edit),
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleMedium
                 )
                 if (existingTask != null) {
                     IconButton(onClick = { showDeleteConfirm = true }) {
@@ -183,6 +194,36 @@ fun TaskEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Live RU/EN smart date suggestion chip
+            if (smartDateMatch != null) {
+                val formattedDate = formatDateShort(smartDateMatch.date.toString())
+                val formattedSummary = if (smartDateMatch.time != null) {
+                    "$formattedDate ${String.format(Locale.US, "%02d:%02d", smartDateMatch.time.hour, smartDateMatch.time.minute)}"
+                } else {
+                    formattedDate
+                }
+                AssistChip(
+                    onClick = {
+                        title = smartDateMatch.cleanTitle
+                        dueDateIso = smartDateMatch.date.toString()
+                        if (smartDateMatch.time != null) {
+                            dueHour = smartDateMatch.time.hour
+                            dueMinute = smartDateMatch.time.minute
+                            dueHasTime = true
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    label = { Text(stringResource(R.string.smart_date_apply, formattedSummary)) }
+                )
+            }
+
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
@@ -191,6 +232,28 @@ fun TaskEditorSheet(
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Quick open-link chips for URLs inside notes
+            if (noteUrls.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    noteUrls.take(4).forEach { url ->
+                        val shortHost = url.removePrefix("https://").removePrefix("http://").take(32)
+                        AssistChip(
+                            onClick = {
+                                try {
+                                    uriHandler.openUri(url)
+                                } catch (_: Exception) {
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.OpenInNew, null, Modifier.size(15.dp)) },
+                            label = { Text(shortHost, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    }
+                }
+            }
 
             // Project & Section selectors
             Row(
@@ -205,7 +268,7 @@ fun TaskEditorSheet(
                         val label = currentProject?.let {
                             if (it.emoji.isNotBlank()) "${it.emoji} ${it.name}" else it.name
                         } ?: stringResource(R.string.nav_inbox)
-                        Text(label, maxLines = 1)
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     DropdownMenu(
                         expanded = showProjectMenu,
@@ -233,7 +296,11 @@ fun TaskEditorSheet(
                             onClick = { showSectionMenu = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(currentSection?.name ?: stringResource(R.string.task_no_section), maxLines = 1)
+                            Text(
+                                currentSection?.name ?: stringResource(R.string.task_no_section),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         DropdownMenu(
                             expanded = showSectionMenu,
@@ -262,12 +329,12 @@ fun TaskEditorSheet(
 
             // Due date & time
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 AssistChip(
                     onClick = { showDatePicker = true },
-                    leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(18.dp)) },
+                    leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(16.dp)) },
                     label = {
                         Text(
                             dueDateIso?.let { formatDateShort(it) }
@@ -278,10 +345,10 @@ fun TaskEditorSheet(
                 if (!dueDateIso.isNullOrBlank()) {
                     AssistChip(
                         onClick = { showTimePicker = true },
-                        leadingIcon = { Icon(Icons.Rounded.AccessTime, null, Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(Icons.Rounded.AccessTime, null, Modifier.size(16.dp)) },
                         label = {
                             Text(
-                                if (dueHasTime) String.format("%02d:%02d", dueHour, dueMinute)
+                                if (dueHasTime) String.format(Locale.US, "%02d:%02d", dueHour, dueMinute)
                                 else stringResource(R.string.task_set_time)
                             )
                         }
@@ -289,7 +356,7 @@ fun TaskEditorSheet(
                     if (dueHasTime) {
                         AssistChip(
                             onClick = { dueHasTime = false },
-                            leadingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(16.dp)) },
+                            leadingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(15.dp)) },
                             label = { Text(stringResource(R.string.task_due_time)) }
                         )
                     }
@@ -300,13 +367,13 @@ fun TaskEditorSheet(
                             rrule = ""
                             reminderMinutes = null
                         },
-                        leadingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(16.dp)) },
+                        leadingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(15.dp)) },
                         label = { Text(stringResource(R.string.action_clear)) }
                     )
                 }
             }
 
-            // Repeat & Reminder (only meaningful with due date)
+            // Repeat & Reminder
             if (!dueDateIso.isNullOrBlank()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -317,9 +384,9 @@ fun TaskEditorSheet(
                             onClick = { showRepeatMenu = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Rounded.Repeat, null, Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Repeat, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(repeatLabel(rrule), maxLines = 1)
+                            Text(repeatLabel(rrule), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         DropdownMenu(
                             expanded = showRepeatMenu,
@@ -348,9 +415,9 @@ fun TaskEditorSheet(
                             onClick = { showReminderMenu = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Rounded.Notifications, null, Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Notifications, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(reminderLabel(reminderMinutes), maxLines = 1)
+                            Text(reminderLabel(reminderMinutes), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         DropdownMenu(
                             expanded = showReminderMenu,
@@ -380,12 +447,9 @@ fun TaskEditorSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    stringResource(R.string.task_priority),
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Text(stringResource(R.string.task_priority), style = MaterialTheme.typography.labelMedium)
                 listOf(
                     VtodoCodec.PRIORITY_1 to (R.string.task_priority_1 to PlanletColors.Priority1),
                     VtodoCodec.PRIORITY_2 to (R.string.task_priority_2 to PlanletColors.Priority2),
@@ -396,14 +460,14 @@ fun TaskEditorSheet(
                         selected = priority == prioValue,
                         onClick = { priority = prioValue },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Flag, null, tint = pair.second, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Flag, null, tint = pair.second, modifier = Modifier.size(15.dp))
                         },
                         label = { Text(stringResource(pair.first)) }
                     )
                 }
             }
 
-            // Labels input + quick chips
+            // Labels
             OutlinedTextField(
                 value = labelsText,
                 onValueChange = { labelsText = it },
@@ -433,7 +497,7 @@ fun TaskEditorSheet(
                 }
             }
 
-            // Pin switch
+            // Pin toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -442,12 +506,12 @@ fun TaskEditorSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.task_pin), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.task_pin), style = MaterialTheme.typography.bodyMedium)
                 }
                 Switch(checked = pinned, onCheckedChange = { pinned = it })
             }
 
-            // Subtasks section (available when editing an existing task)
+            // Subtasks
             if (existingTask != null) {
                 HorizontalDivider()
                 Text(stringResource(R.string.task_subtasks), style = MaterialTheme.typography.titleSmall)

@@ -91,6 +91,9 @@ interface PlanletDao {
     @Query("SELECT * FROM tasks WHERE checked = 0 AND dueEpochMs IS NOT NULL")
     suspend fun getActiveTasksWithDue(): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE checked = 0 AND (parentId IS NULL OR parentId = '') ORDER BY dueDateIso IS NULL ASC, dueDateIso ASC, pinned DESC, priority DESC, sortOrder ASC")
+    fun getActiveTopLevelTasksSync(): List<TaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTask(task: TaskEntity)
 

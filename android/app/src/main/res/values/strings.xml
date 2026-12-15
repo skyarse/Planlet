@@ -118,4 +118,28 @@
     <!-- Notifications -->
     <string name="notification_channel_name">Task reminders</string>
     <string name="notification_channel_desc">Notifications for upcoming and due tasks</string>
+
+    <!-- v5.1.0 additions -->
+    <string name="action_edit_project">Edit project</string>
+    <string name="action_move_section">Move to section</string>
+    <string name="action_sort">Sort</string>
+    <string name="sort_default">Default order</string>
+    <string name="sort_due">By due date</string>
+    <string name="sort_priority">By priority</string>
+    <string name="sort_title">By name</string>
+    <string name="view_kanban">Board view</string>
+    <string name="view_list">List view</string>
+    <string name="filter_all">All</string>
+    <string name="smart_date_apply">Apply: %1$s</string>
+    <string name="task_recurring_rolled">Next occurrence: %1$s</string>
+    <string name="settings_backup">Backup</string>
+    <string name="settings_backup_export">Export JSON</string>
+    <string name="settings_backup_import">Import JSON</string>
+    <string name="backup_exported_toast">Backup saved</string>
+    <string name="backup_imported_toast">Imported %1$d task(s)</string>
+    <string name="backup_error_toast">Backup error: %1$s</string>
+    <string name="widget_title_today">Planlet · Today</string>
+    <string name="widget_description">Shows your Planlet tasks on the home screen</string>
+    <string name="shortcut_new_task_short">New task</string>
+    <string name="shortcut_new_task_long">Create a new task</string>
 </resources>
