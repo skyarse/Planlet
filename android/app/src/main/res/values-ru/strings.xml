@@ -142,4 +142,39 @@
     <string name="widget_description">Список задач Planlet на рабочем столе</string>
     <string name="shortcut_new_task_short">Новая задача</string>
     <string name="shortcut_new_task_long">Создать новую задачу</string>
+
+    <!-- v5.2.0 settings & UX -->
+    <string name="settings_sec_appearance">Внешний вид</string>
+    <string name="settings_sec_behavior">Задачи и поведение</string>
+    <string name="settings_sec_notifications">Уведомления, виджет и синхронизация</string>
+    <string name="settings_sec_data">Бэкап и аккаунты</string>
+    <string name="settings_system_accent">Системные цвета (Material You)</string>
+    <string name="settings_font_scale">Размер шрифта</string>
+    <string name="settings_font_preview">Пример названия задачи — 15 дек 18:00</string>
+    <string name="settings_slim_mode">Компактный список задач</string>
+    <string name="settings_desc_preview">Превью описания в списке</string>
+    <string name="settings_strike_completed">Зачёркивать выполненные</string>
+    <string name="settings_show_counts">Счётчики задач в меню</string>
+    <string name="settings_overdue_dot">Красная точка просроченных на «Сегодня»</string>
+    <string name="settings_filters_list">Фильтры списком вместо сетки</string>
+    <string name="settings_home_view">Стартовый экран</string>
+    <string name="settings_dated_project">Проект по умолчанию для «Сегодня» и «Предстоящие»</string>
+    <string name="settings_dated_project_auto">Автоматически</string>
+    <string name="settings_default_priority">Приоритет новых задач</string>
+    <string name="settings_new_tasks_pos">Позиция новых задач</string>
+    <string name="settings_pos_top">Вверху</string>
+    <string name="settings_pos_bottom">Внизу</string>
+    <string name="settings_projects_sort">Сортировка проектов в меню</string>
+    <string name="settings_projects_sort_server">Как на сервере</string>
+    <string name="settings_projects_sort_alpha">По алфавиту</string>
+    <string name="settings_smart_dates">Умное распознавание дат</string>
+    <string name="settings_markdown">Markdown и кликабельные ссылки</string>
+    <string name="settings_autocorrect">Автокоррекция клавиатуры</string>
+    <string name="settings_haptics">Виброотклик при выполнении</string>
+    <string name="settings_default_reminder">Напоминание по умолчанию</string>
+    <string name="settings_morning_reminder">Утренний пуш (09:00) для задач с датой без времени</string>
+    <string name="settings_widget_source">Список для виджета на рабочем столе</string>
+    <string name="action_reorder_start">Изменить порядок</string>
+    <string name="action_reorder_done">Готово</string>
+    <string name="task_deleted_toast">Задача удалена</string>
 </resources>

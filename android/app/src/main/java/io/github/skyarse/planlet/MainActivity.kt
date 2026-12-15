@@ -100,7 +100,11 @@ class MainActivity : ComponentActivity() {
             )
 
             LocalizedContent(language = uiState.settings.language) {
-                PlanletTheme(themeMode = uiState.settings.themeMode) {
+                PlanletTheme(
+                    themeMode = uiState.settings.themeMode,
+                    useSystemAccent = uiState.settings.useSystemAccent,
+                    fontScale = uiState.settings.fontScale
+                ) {
                     PlanletScreen(
                         uiState = uiState,
                         openTaskIdOnLaunch = pendingTaskIdState.value,

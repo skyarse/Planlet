@@ -7,6 +7,7 @@ import android.widget.RemoteViewsService
 import io.github.skyarse.planlet.PlanletApp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.TaskEntity
+import io.github.skyarse.planlet.data.UserSettings
 import io.github.skyarse.planlet.notifications.ReminderScheduler
 import java.time.Instant
 import java.time.LocalDate
@@ -33,12 +34,15 @@ private class PlanletWidgetFactory(
         } catch (_: Exception) {
             emptyList()
         }
+        val filter = app.preferences.settings.value.widgetFilter
         val todayIso = LocalDate.now().toString()
-        val dueTodayOrOverdue = allActive.filter { !it.dueDateIso.isNullOrBlank() && it.dueDateIso <= todayIso }
-        items = if (dueTodayOrOverdue.isNotEmpty()) {
-            dueTodayOrOverdue.take(25)
-        } else {
-            allActive.take(25)
+        items = when (filter) {
+            UserSettings.WIDGET_FILTER_TODAY -> {
+                val due = allActive.filter { !it.dueDateIso.isNullOrBlank() && it.dueDateIso <= todayIso }
+                (if (due.isNotEmpty()) due else allActive).take(25)
+            }
+            UserSettings.WIDGET_FILTER_ALL -> allActive.take(25)
+            else -> allActive.filter { it.projectId == filter }.take(25)
         }
     }
 
@@ -66,10 +70,17 @@ private class PlanletWidgetFactory(
         }
         views.setTextViewText(R.id.widget_item_meta, metaParts.joinToString(" · "))
 
-        val fillIn = Intent().apply {
+        val openFill = Intent().apply {
             putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
+            putExtra(PlanletWidgetProvider.EXTRA_WIDGET_ACTION, PlanletWidgetProvider.SUB_ACTION_OPEN)
         }
-        views.setOnClickFillInIntent(R.id.widget_item_root, fillIn)
+        views.setOnClickFillInIntent(R.id.widget_item_body, openFill)
+
+        val completeFill = Intent().apply {
+            putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
+            putExtra(PlanletWidgetProvider.EXTRA_WIDGET_ACTION, PlanletWidgetProvider.SUB_ACTION_COMPLETE)
+        }
+        views.setOnClickFillInIntent(R.id.widget_item_check, completeFill)
         return views
     }
 

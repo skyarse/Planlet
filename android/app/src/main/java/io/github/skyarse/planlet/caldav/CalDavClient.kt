@@ -545,7 +545,7 @@ class CalDavClient(
     }
 
     companion object {
-        private const val USER_AGENT = "Planlet-Android/5.1.0"
+        private const val USER_AGENT = "Planlet-Android/5.2.0"
         private const val XML_MEDIA = "application/xml; charset=utf-8"
         private const val ICAL_MEDIA = "text/calendar; charset=utf-8"
 

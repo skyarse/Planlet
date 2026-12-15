@@ -132,8 +132,17 @@ class SyncRepository(
 
     // ---- Task mutations (offline-first) ----
 
-    suspend fun saveTask(task: TaskEntity, previousProjectId: String? = null): TaskEntity = withContext(Dispatchers.IO) {
+    suspend fun saveTask(task: TaskEntity, previousProjectId: String? = null, placeAtTop: Boolean = false): TaskEntity = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        val isNew = dao.getTask(task.id) == null
+        val effectiveSortOrder = if (isNew && task.sortOrder == 0) {
+            val siblings = dao.getTasksByProject(task.projectId).filter { !it.checked && it.parentId == task.parentId }
+            if (siblings.isEmpty()) 0
+            else if (placeAtTop) (siblings.minOf { it.sortOrder }) - 1
+            else (siblings.maxOf { it.sortOrder }) + 1
+        } else {
+            task.sortOrder
+        }
         val project = dao.getProject(task.projectId)
         val oldProject = previousProjectId?.let { dao.getProject(it) }
         val isRemote = project != null && !project.isLocal && project.accountId != null
@@ -145,6 +154,7 @@ class SyncRepository(
                 task.icalUrl.isNotBlank()
 
         val updatedTask = task.copy(
+            sortOrder = effectiveSortOrder,
             updatedAtEpochMs = now,
             pendingSync = isRemote
         )
@@ -239,6 +249,31 @@ class SyncRepository(
         val existing = dao.getTask(taskId) ?: return@withContext
         if (existing.sectionId == sectionId) return@withContext
         saveTask(existing.copy(sectionId = sectionId), existing.projectId)
+    }
+
+    suspend fun reorderTask(orderedTaskIds: List<String>, taskId: String, moveUp: Boolean) = withContext(Dispatchers.IO) {
+        val index = orderedTaskIds.indexOf(taskId)
+        if (index < 0) return@withContext
+        val targetIndex = if (moveUp) index - 1 else index + 1
+        if (targetIndex !in orderedTaskIds.indices) return@withContext
+
+        val reordered = orderedTaskIds.toMutableList()
+        val item = reordered.removeAt(index)
+        reordered.add(targetIndex, item)
+
+        // Reassign clean monotonic sort orders (synced to X-APPLE-SORT-ORDER)
+        for ((pos, id) in reordered.withIndex()) {
+            val existing = dao.getTask(id) ?: continue
+            val newOrder = (pos + 1) * 10
+            if (existing.sortOrder != newOrder) {
+                saveTask(existing.copy(sortOrder = newOrder), existing.projectId)
+            }
+        }
+    }
+
+    suspend fun restoreDeletedTask(task: TaskEntity) = withContext(Dispatchers.IO) {
+        dao.deletePendingOpsForEntity(task.id, PendingOpType.DELETE_TASK)
+        saveTask(task.copy(icalUrl = "", etag = ""), null)
     }
 
     suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {

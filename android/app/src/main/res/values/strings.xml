@@ -142,4 +142,39 @@
     <string name="widget_description">Shows your Planlet tasks on the home screen</string>
     <string name="shortcut_new_task_short">New task</string>
     <string name="shortcut_new_task_long">Create a new task</string>
+
+    <!-- v5.2.0 settings & UX -->
+    <string name="settings_sec_appearance">Appearance</string>
+    <string name="settings_sec_behavior">Tasks &amp; Behavior</string>
+    <string name="settings_sec_notifications">Notifications, Widget &amp; Sync</string>
+    <string name="settings_sec_data">Backup &amp; Accounts</string>
+    <string name="settings_system_accent">System accent colors (Material You)</string>
+    <string name="settings_font_scale">Font size</string>
+    <string name="settings_font_preview">Sample task title — 15 Dec 18:00</string>
+    <string name="settings_slim_mode">Compact task list</string>
+    <string name="settings_desc_preview">Show notes preview in list</string>
+    <string name="settings_strike_completed">Strike through completed tasks</string>
+    <string name="settings_show_counts">Show task counts in sidebar</string>
+    <string name="settings_overdue_dot">Red overdue dot on Today</string>
+    <string name="settings_filters_list">List layout for filters</string>
+    <string name="settings_home_view">Start screen</string>
+    <string name="settings_dated_project">Default project for Today &amp; Upcoming</string>
+    <string name="settings_dated_project_auto">Automatic</string>
+    <string name="settings_default_priority">Default priority</string>
+    <string name="settings_new_tasks_pos">New tasks position</string>
+    <string name="settings_pos_top">Top</string>
+    <string name="settings_pos_bottom">Bottom</string>
+    <string name="settings_projects_sort">Project list order</string>
+    <string name="settings_projects_sort_server">Server order</string>
+    <string name="settings_projects_sort_alpha">Alphabetical</string>
+    <string name="settings_smart_dates">Smart date recognition</string>
+    <string name="settings_markdown">Markdown &amp; clickable links</string>
+    <string name="settings_autocorrect">Keyboard autocorrect</string>
+    <string name="settings_haptics">Haptic feedback on complete</string>
+    <string name="settings_default_reminder">Default reminder</string>
+    <string name="settings_morning_reminder">Morning reminder (09:00) for date-only tasks</string>
+    <string name="settings_widget_source">Home screen widget list</string>
+    <string name="action_reorder_start">Reorder tasks</string>
+    <string name="action_reorder_done">Done reordering</string>
+    <string name="task_deleted_toast">Task deleted</string>
 </resources>

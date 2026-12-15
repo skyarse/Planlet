@@ -6,35 +6,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,14 +33,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.AccountEntity
-import io.github.skyarse.planlet.data.AppLanguage
 import io.github.skyarse.planlet.data.ProjectEntity
-import io.github.skyarse.planlet.data.ThemeMode
-import io.github.skyarse.planlet.data.UserSettings
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun CalDavConnectDialog(
@@ -72,7 +50,7 @@ fun CalDavConnectDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isConnecting) onDismiss() },
-        title = { Text(stringResource(R.string.caldav_title)) },
+        title = { Text(stringResource(R.string.caldav_title), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -169,7 +147,10 @@ fun ProjectDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(stringResource(if (existingProject == null) R.string.action_add_project else R.string.action_edit_project))
+            Text(
+                stringResource(if (existingProject == null) R.string.action_add_project else R.string.action_edit_project),
+                style = MaterialTheme.typography.titleMedium
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -268,7 +249,10 @@ fun SectionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(stringResource(if (initialName.isBlank()) R.string.action_add_section else R.string.action_rename))
+            Text(
+                stringResource(if (initialName.isBlank()) R.string.action_add_section else R.string.action_rename),
+                style = MaterialTheme.typography.titleMedium
+            )
         },
         text = {
             OutlinedTextField(
@@ -292,191 +276,4 @@ fun SectionDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun SettingsSheet(
-    settings: UserSettings,
-    accounts: List<AccountEntity>,
-    onDismiss: () -> Unit,
-    onThemeChange: (ThemeMode) -> Unit,
-    onLanguageChange: (AppLanguage) -> Unit,
-    onSyncIntervalChange: (Int) -> Unit,
-    onNotificationsChange: (Boolean) -> Unit,
-    onConnectAccountClick: () -> Unit,
-    onDisconnectAccount: (String) -> Unit,
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.titleMedium)
-
-            // Theme
-            Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    ThemeMode.SYSTEM to R.string.settings_theme_system,
-                    ThemeMode.LIGHT to R.string.settings_theme_light,
-                    ThemeMode.DARK to R.string.settings_theme_dark
-                ).forEach { (mode, resId) ->
-                    FilterChip(
-                        selected = settings.themeMode == mode,
-                        onClick = { onThemeChange(mode) },
-                        label = { Text(stringResource(resId)) }
-                    )
-                }
-            }
-
-            // Language (updates immediately without restart)
-            Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    AppLanguage.SYSTEM to R.string.settings_language_system,
-                    AppLanguage.RUSSIAN to R.string.settings_language_ru,
-                    AppLanguage.ENGLISH to R.string.settings_language_en
-                ).forEach { (lang, resId) ->
-                    FilterChip(
-                        selected = settings.language == lang,
-                        onClick = { onLanguageChange(lang) },
-                        label = { Text(stringResource(resId)) }
-                    )
-                }
-            }
-
-            // Background sync interval
-            Text(stringResource(R.string.settings_sync_interval), style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0, 15, 30, 60).forEach { mins ->
-                    FilterChip(
-                        selected = settings.syncIntervalMinutes == mins,
-                        onClick = { onSyncIntervalChange(mins) },
-                        label = {
-                            Text(
-                                if (mins == 0) stringResource(R.string.settings_sync_off)
-                                else stringResource(R.string.settings_sync_minutes, mins)
-                            )
-                        }
-                    )
-                }
-            }
-
-            // Notifications
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(stringResource(R.string.settings_notifications), style = MaterialTheme.typography.titleSmall)
-                Switch(
-                    checked = settings.notificationsEnabled,
-                    onCheckedChange = onNotificationsChange
-                )
-            }
-
-            HorizontalDivider()
-
-            // Backup export / import
-            Text(stringResource(R.string.settings_backup), style = MaterialTheme.typography.titleSmall)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        onDismiss()
-                        onExportBackup()
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(stringResource(R.string.settings_backup_export))
-                }
-                OutlinedButton(
-                    onClick = {
-                        onDismiss()
-                        onImportBackup()
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(stringResource(R.string.settings_backup_import))
-                }
-            }
-
-            HorizontalDivider()
-
-            // Connected accounts
-            Text(stringResource(R.string.settings_accounts), style = MaterialTheme.typography.titleSmall)
-            if (accounts.isEmpty()) {
-                Text(
-                    stringResource(R.string.settings_no_accounts),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                val timeFmt = remember { DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.systemDefault()) }
-                for (acc in accounts) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(acc.displayName, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                acc.serverUrl,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val syncText = if (acc.lastSyncEpochMs > 0) {
-                                stringResource(R.string.settings_last_sync, timeFmt.format(Instant.ofEpochMilli(acc.lastSyncEpochMs)))
-                            } else {
-                                stringResource(R.string.settings_never_synced)
-                            }
-                            Text(
-                                syncText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (acc.lastError.isNotBlank()) {
-                                Text(
-                                    acc.lastError,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                        IconButton(onClick = { onDisconnectAccount(acc.id) }) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = stringResource(R.string.action_disconnect),
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    onDismiss()
-                    onConnectAccountClick()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.nav_connect_caldav))
-            }
-
-            Spacer(Modifier.height(16.dp))
-        }
-    }
 }
