@@ -1,0 +1,123 @@
+package io.github.skyarse.planlet.util
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+class RecurrenceAndSmartDateTest {
+
+    @Test
+    fun advancesDailyAndPreservesTime() {
+        val zone = ZoneId.of("Europe/Moscow")
+        val currentMs = LocalDate.of(2026, 12, 15)
+            .atTime(LocalTime.of(18, 30))
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+
+        val next = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=DAILY;INTERVAL=2",
+            currentDueDateIso = "2026-12-15",
+            currentDueEpochMs = currentMs,
+            dueHasTime = true,
+            zone = zone
+        )
+        assertNotNull(next)
+        assertEquals("2026-12-17", next!!.nextDueDateIso)
+        val nextTime = Instant.ofEpochMilli(next.nextDueEpochMs).atZone(zone).toLocalTime()
+        assertEquals(LocalTime.of(18, 30), nextTime)
+    }
+
+    @Test
+    fun advancesWeeklyWithByDayAndRespectsCountAndUntil() {
+        // 2026-12-15 is Tuesday; BYDAY=MO,TH -> Thursday 2026-12-17
+        val next = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=WEEKLY;BYDAY=MO,TH;COUNT=3",
+            currentDueDateIso = "2026-12-15",
+            currentDueEpochMs = null,
+            dueHasTime = false,
+            zone = ZoneId.of("UTC")
+        )
+        assertNotNull(next)
+        assertEquals("2026-12-17", next!!.nextDueDateIso)
+        assertEquals("FREQ=WEEKLY;BYDAY=MO,TH;COUNT=2", next.updatedRrule)
+
+        val doneByCount = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=DAILY;COUNT=1",
+            currentDueDateIso = "2026-12-15",
+            currentDueEpochMs = null,
+            dueHasTime = false,
+            zone = ZoneId.of("UTC")
+        )
+        assertNull(doneByCount)
+
+        val doneByUntil = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20261231",
+            currentDueDateIso = "2026-12-31",
+            currentDueEpochMs = null,
+            dueHasTime = false,
+            zone = ZoneId.of("UTC")
+        )
+        assertNull(doneByUntil)
+    }
+
+    @Test
+    fun advancesMonthlyLastDayOfMonth() {
+        val next = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=MONTHLY;BYMONTHDAY=-1",
+            currentDueDateIso = "2027-01-31",
+            currentDueEpochMs = null,
+            dueHasTime = false,
+            zone = ZoneId.of("UTC")
+        )
+        assertNotNull(next)
+        assertEquals("2027-02-28", next!!.nextDueDateIso)
+    }
+
+    @Test
+    fun parsesRussianAndEnglishSmartDates() {
+        val today = LocalDate.of(2026, 12, 15) // Tuesday
+
+        val ruTomorrow = SmartDateParser.parse("Купить молоко завтра в 18:00", today)!!
+        assertEquals("Купить молоко", ruTomorrow.cleanTitle)
+        assertEquals(LocalDate.of(2026, 12, 16), ruTomorrow.date)
+        assertEquals(LocalTime.of(18, 0), ruTomorrow.time)
+
+        val ruInDays = SmartDateParser.parse("Оплатить сервер через 3 дня", today)!!
+        assertEquals("Оплатить сервер", ruInDays.cleanTitle)
+        assertEquals(LocalDate.of(2026, 12, 18), ruInDays.date)
+        assertNull(ruInDays.time)
+
+        val ruWeekday = SmartDateParser.parse("Позвонить в пятницу 14:30", today)!!
+        assertEquals("Позвонить", ruWeekday.cleanTitle)
+        assertEquals(LocalDate.of(2026, 12, 18), ruWeekday.date)
+        assertEquals(LocalTime.of(14, 30), ruWeekday.time)
+
+        val ruMonth = SmartDateParser.parse("Подарок 25 дек", today)!!
+        assertEquals("Подарок", ruMonth.cleanTitle)
+        assertEquals(LocalDate.of(2026, 12, 25), ruMonth.date)
+
+        val enTomorrow = SmartDateParser.parse("Deploy build tomorrow at 09:15", today)!!
+        assertEquals("Deploy build", enTomorrow.cleanTitle)
+        assertEquals(LocalDate.of(2026, 12, 16), enTomorrow.date)
+        assertEquals(LocalTime.of(9, 15), enTomorrow.time)
+
+        assertNull(SmartDateParser.parse("Просто задача без даты", today))
+    }
+
+    @Test
+    fun extractsCleanUrlsFromMarkdownNotes() {
+        val urls = MarkdownFormatter.extractUrls(
+            "Смотреть тут: https://aniliberty.top/anime/releases/test. и ещё [ссылка](https://example.com/a)"
+        )
+        assertEquals(
+            listOf("https://aniliberty.top/anime/releases/test", "https://example.com/a"),
+            urls
+        )
+    }
+}

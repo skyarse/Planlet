@@ -449,17 +449,31 @@ class CalDavClient(
         return null
     }
 
+    fun fetchAccountLabel(): String? = try {
+        val startUrl = validateHttpsUrl(serverUrl)
+        val principal = fetchPrincipalUrl(startUrl) ?: return null
+        fetchUserDisplayName(principal)
+    } catch (_: Exception) {
+        null
+    }
+
     private fun fetchUserDisplayName(principalUrl: String): String? {
         val xml = """<?xml version="1.0" encoding="utf-8"?>
-            <d:propfind xmlns:d="DAV:">
-              <d:prop><d:displayname/></d:prop>
+            <d:propfind xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns">
+              <d:prop>
+                <d:displayname/>
+                <s:email-address/>
+              </d:prop>
             </d:propfind>
         """.trimIndent()
         return try {
             val resp = send("PROPFIND", principalUrl, xml, XML_MEDIA, depth = "0")
             if (resp.code !in listOf(200, 207)) return null
             val ms = DavXml.parseMultiStatus(resp.body)
-            ms.responses.firstOrNull()?.propstats?.firstOrNull { !it.displayName.isNullOrBlank() }?.displayName
+            val propstats = ms.responses.flatMap { it.propstats }.filter { it.statusCode == 200 }
+            val email = propstats.firstOrNull { !it.emailAddress.isNullOrBlank() }?.emailAddress
+            if (!email.isNullOrBlank()) return email
+            propstats.firstOrNull { !it.displayName.isNullOrBlank() }?.displayName
         } catch (_: Exception) {
             null
         }
@@ -531,7 +545,7 @@ class CalDavClient(
     }
 
     companion object {
-        private const val USER_AGENT = "Planlet-Android/5.0.0"
+        private const val USER_AGENT = "Planlet-Android/5.1.0"
         private const val XML_MEDIA = "application/xml; charset=utf-8"
         private const val ICAL_MEDIA = "text/calendar; charset=utf-8"
 

@@ -16,6 +16,9 @@ import io.github.skyarse.planlet.data.ProjectEntity
 import io.github.skyarse.planlet.data.SectionEntity
 import io.github.skyarse.planlet.data.TaskEntity
 import io.github.skyarse.planlet.notifications.ReminderScheduler
+import io.github.skyarse.planlet.util.BackupManager
+import io.github.skyarse.planlet.util.RecurrenceEngine
+import io.github.skyarse.planlet.widget.PlanletWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +32,11 @@ import java.util.UUID
 data class SyncState(
     val isSyncing: Boolean = false,
     val lastError: String? = null
+)
+
+data class TaskToggleResult(
+    val task: TaskEntity,
+    val rolledToDateIso: String? = null
 )
 
 class SyncRepository(
@@ -111,6 +119,7 @@ class SyncRepository(
                     }
                 }
                 reminderScheduler.rescheduleAll(dao)
+                PlanletWidgetProvider.notifyDataChanged(context)
                 _syncState.value = SyncState(isSyncing = false, lastError = firstError)
                 if (firstError != null) Result.failure(RuntimeException(firstError)) else Result.success(Unit)
             } catch (e: Exception) {
@@ -193,17 +202,62 @@ class SyncRepository(
             dao.upsertTask(updatedTask.copy(icalUrl = "", etag = "", pendingSync = false))
             SyncWorker.enqueueImmediateSync(context)
         }
+        PlanletWidgetProvider.notifyDataChanged(context)
         updatedTask
     }
 
-    suspend fun toggleTaskChecked(taskId: String, checked: Boolean): TaskEntity? = withContext(Dispatchers.IO) {
+    suspend fun toggleTaskChecked(taskId: String, checked: Boolean): TaskToggleResult? = withContext(Dispatchers.IO) {
         val existing = dao.getTask(taskId) ?: return@withContext null
         val now = System.currentTimeMillis()
+        if (checked && existing.rrule.isNotBlank()) {
+            val advance = RecurrenceEngine.computeNextOccurrence(
+                rrule = existing.rrule,
+                currentDueDateIso = existing.dueDateIso,
+                currentDueEpochMs = existing.dueEpochMs,
+                dueHasTime = existing.dueHasTime
+            )
+            if (advance != null) {
+                val rolled = existing.copy(
+                    checked = false,
+                    completedAtEpochMs = null,
+                    dueDateIso = advance.nextDueDateIso,
+                    dueEpochMs = advance.nextDueEpochMs,
+                    rrule = advance.updatedRrule
+                )
+                val saved = saveTask(rolled, existing.projectId)
+                return@withContext TaskToggleResult(task = saved, rolledToDateIso = advance.nextDueDateIso)
+            }
+        }
         val updated = existing.copy(
             checked = checked,
             completedAtEpochMs = if (checked) now else null
         )
-        saveTask(updated, existing.projectId)
+        TaskToggleResult(task = saveTask(updated, existing.projectId), rolledToDateIso = null)
+    }
+
+    suspend fun moveTaskToSection(taskId: String, sectionId: String?) = withContext(Dispatchers.IO) {
+        val existing = dao.getTask(taskId) ?: return@withContext
+        if (existing.sectionId == sectionId) return@withContext
+        saveTask(existing.copy(sectionId = sectionId), existing.projectId)
+    }
+
+    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
+        val projects = dao.getProjects()
+        val sections = projects.flatMap { dao.getSectionsByProject(it.id) }
+        val tasks = projects.flatMap { dao.getTasksByProject(it.id) }
+        BackupManager.exportToJson(projects, sections, tasks)
+    }
+
+    suspend fun importBackupJson(json: String): Int = withContext(Dispatchers.IO) {
+        val payload = BackupManager.parseBackupForLocalImport(json)
+        for (p in payload.projects) dao.upsertProject(p)
+        for (s in payload.sections) dao.upsertSection(s)
+        for (t in payload.tasks) {
+            dao.upsertTask(t)
+            reminderScheduler.scheduleForTask(t)
+        }
+        PlanletWidgetProvider.notifyDataChanged(context)
+        payload.tasks.size
     }
 
     suspend fun deleteTask(taskId: String): Unit = withContext(Dispatchers.IO) {
@@ -228,6 +282,7 @@ class SyncRepository(
             )
             SyncWorker.enqueueImmediateSync(context)
         }
+        PlanletWidgetProvider.notifyDataChanged(context)
     }
 
     // ---- Section mutations ----
@@ -416,8 +471,15 @@ class SyncRepository(
             syncProjectResources(client, project)
         }
 
+        val refreshedName = if (account.displayName == account.username || !account.displayName.contains("@")) {
+            client.fetchAccountLabel()?.takeIf { it.isNotBlank() } ?: account.displayName
+        } else {
+            account.displayName
+        }
+
         dao.upsertAccount(
             account.copy(
+                displayName = refreshedName,
                 lastSyncEpochMs = System.currentTimeMillis(),
                 lastError = ""
             )

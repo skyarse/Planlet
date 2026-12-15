@@ -95,4 +95,24 @@ class DavAuthAndXmlTest {
         val doc = DavXml.parseDocumentWithFactory("<d:multistatus xmlns:d=\"DAV:\"/>", androidLikeFactory)
         assertNotNull(doc.documentElement)
     }
+
+    @Test
+    fun parsesSabreEmailAddressFromPrincipalResponse() {
+        val xml = """<?xml version="1.0" encoding="utf-8"?>
+            <d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns">
+              <d:response>
+                <d:href>/dav.php/principals/admin/</d:href>
+                <d:propstat>
+                  <d:prop>
+                    <d:displayname>Admin</d:displayname>
+                    <s:email-address>user@example.com</s:email-address>
+                  </d:prop>
+                  <d:status>HTTP/1.1 200 OK</d:status>
+                </d:propstat>
+              </d:response>
+            </d:multistatus>
+        """.trimIndent()
+        val ms = DavXml.parseMultiStatus(xml)
+        assertEquals("user@example.com", ms.responses[0].propstats[0].emailAddress)
+    }
 }

@@ -118,4 +118,28 @@
     <!-- Notifications -->
     <string name="notification_channel_name">Напоминания о задачах</string>
     <string name="notification_channel_desc">Уведомления о сроках выполнения задач</string>
+
+    <!-- v5.1.0 additions -->
+    <string name="action_edit_project">Редактировать проект</string>
+    <string name="action_move_section">Перенести в раздел</string>
+    <string name="action_sort">Сортировка</string>
+    <string name="sort_default">По умолчанию</string>
+    <string name="sort_due">По сроку</string>
+    <string name="sort_priority">По приоритету</string>
+    <string name="sort_title">По названию</string>
+    <string name="view_kanban">Доска</string>
+    <string name="view_list">Список</string>
+    <string name="filter_all">Все</string>
+    <string name="smart_date_apply">Поставить: %1$s</string>
+    <string name="task_recurring_rolled">Повтор перенесён на %1$s</string>
+    <string name="settings_backup">Резервная копия</string>
+    <string name="settings_backup_export">Экспорт JSON</string>
+    <string name="settings_backup_import">Импорт JSON</string>
+    <string name="backup_exported_toast">Бэкап сохранён</string>
+    <string name="backup_imported_toast">Импортировано задач: %1$d</string>
+    <string name="backup_error_toast">Ошибка бэкапа: %1$s</string>
+    <string name="widget_title_today">Planlet · Сегодня</string>
+    <string name="widget_description">Список задач Planlet на рабочем столе</string>
+    <string name="shortcut_new_task_short">Новая задача</string>
+    <string name="shortcut_new_task_long">Создать новую задачу</string>
 </resources>
