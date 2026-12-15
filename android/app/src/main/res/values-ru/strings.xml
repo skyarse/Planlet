@@ -79,7 +79,8 @@
 
     <!-- CalDAV Setup -->
     <string name="caldav_title">Подключение CalDAV</string>
-    <string name="caldav_server_hint">Адрес сервера (например, https://baikal.example.com/dav.php/)</string>
+    <string name="caldav_server_label">Адрес сервера</string>
+    <string name="caldav_server_placeholder">https://baikal.example.com/dav.php/</string>
     <string name="caldav_user_hint">Логин</string>
     <string name="caldav_password_hint">Пароль</string>
     <string name="caldav_connecting">Подключение и синхронизация…</string>

@@ -79,7 +79,8 @@ fun CalDavConnectDialog(
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },
-                    label = { Text(stringResource(R.string.caldav_server_hint)) },
+                    label = { Text(stringResource(R.string.caldav_server_label)) },
+                    placeholder = { Text(stringResource(R.string.caldav_server_placeholder)) },
                     singleLine = true,
                     enabled = !isConnecting,
                     modifier = Modifier.fillMaxWidth()

@@ -179,9 +179,9 @@ class DavAuthSession(
                 val qop = c.params["qop"] ?: ""
                 if (qop.isNotEmpty() && selectQop(qop).isEmpty()) continue
                 val rank = when (alg.uppercase(Locale.US)) {
-                    "SHA-512-256", "SHA-512-256-SESS" -> 3
-                    "SHA-256", "SHA-256-SESS" -> 2
-                    "MD5", "MD5-SESS", "" -> 1
+                    "SHA-512-256", "SHA-512-256-SESS" -> if (isAlgorithmAvailable("SHA-512/256")) 3 else -1
+                    "SHA-256", "SHA-256-SESS" -> if (isAlgorithmAvailable("SHA-256")) 2 else -1
+                    "MD5", "MD5-SESS", "" -> if (isAlgorithmAvailable("MD5")) 1 else -1
                     else -> -1
                 }
                 if (rank > bestRank) {
@@ -205,6 +205,13 @@ class DavAuthSession(
                 if (part.trim().equals("auth", ignoreCase = true)) return "auth"
             }
             return ""
+        }
+
+        private fun isAlgorithmAvailable(algorithm: String): Boolean = try {
+            MessageDigest.getInstance(algorithm)
+            true
+        } catch (_: Exception) {
+            false
         }
 
         private fun hashHex(algorithm: String, text: String): String =
