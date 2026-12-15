@@ -45,9 +45,13 @@ class ReminderScheduler(
 
     fun scheduleForTask(task: TaskEntity, nowMs: Long = System.currentTimeMillis()) {
         cancelForTask(task.id)
-        if (!preferences.settings.value.notificationsEnabled) return
+        val settings = preferences.settings.value
+        if (!settings.notificationsEnabled) return
         if (task.checked) return
-        val triggerMs = computeTriggerEpochMs(task) ?: return
+        val triggerMs = computeTriggerEpochMs(
+            task = task,
+            morningReminderForDateOnly = settings.morningReminderForDateOnly
+        ) ?: return
         if (triggerMs < nowMs - 60_000L) return
 
         val pendingIntent = buildPendingIntent(task.id, task.title)
@@ -95,13 +99,17 @@ class ReminderScheduler(
 
         fun requestCodeFor(taskId: String): Int = taskId.hashCode() and 0x7fffffff
 
-        fun computeTriggerEpochMs(task: TaskEntity, zone: ZoneId = ZoneId.systemDefault()): Long? {
+        fun computeTriggerEpochMs(
+            task: TaskEntity,
+            zone: ZoneId = ZoneId.systemDefault(),
+            morningReminderForDateOnly: Boolean = false
+        ): Long? {
             if (task.dueDateIso.isNullOrBlank()) return null
             val baseEpochMs = if (task.dueHasTime && task.dueEpochMs != null) {
                 task.dueEpochMs
             } else {
-                // Date-only tasks notify at 09:00 local time if an explicit reminder is configured
-                if (task.reminderMinutesBefore == null) return null
+                // Date-only tasks notify at 09:00 local time if an explicit reminder or morning date-only reminder is enabled
+                if (task.reminderMinutesBefore == null && !morningReminderForDateOnly) return null
                 val date = try {
                     LocalDate.parse(task.dueDateIso)
                 } catch (_: Exception) {

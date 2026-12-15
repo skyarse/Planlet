@@ -7,6 +7,7 @@ import io.github.skyarse.planlet.PlanletApp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.AccountEntity
 import io.github.skyarse.planlet.data.AppLanguage
+import io.github.skyarse.planlet.data.HomeView
 import io.github.skyarse.planlet.data.LocalIds
 import io.github.skyarse.planlet.data.ProjectEntity
 import io.github.skyarse.planlet.data.SectionEntity
@@ -16,6 +17,7 @@ import io.github.skyarse.planlet.data.UserSettings
 import io.github.skyarse.planlet.sync.SyncState
 import io.github.skyarse.planlet.sync.SyncWorker
 import io.github.skyarse.planlet.sync.TaskToggleResult
+import io.github.skyarse.planlet.widget.PlanletWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +61,7 @@ data class PlanletUiState(
     val sortOrder: SortOrder = SortOrder.DEFAULT,
     val selectedLabelFilter: String? = null,
     val isKanbanMode: Boolean = false,
+    val isReorderMode: Boolean = false,
     val accounts: List<AccountEntity> = emptyList(),
     val projects: List<ProjectEntity> = emptyList(),
     val sections: List<SectionEntity> = emptyList(),
@@ -118,7 +121,11 @@ data class PlanletUiState(
                     .thenBy { it.dueEpochMs ?: Long.MAX_VALUE }
             )
             NavDestination.Completed -> items.sortedByDescending { it.completedAtEpochMs ?: it.updatedAtEpochMs }
-            else -> items
+            else -> items.sortedWith(
+                compareByDescending<TaskEntity> { it.pinned }
+                    .thenBy { it.sortOrder }
+                    .thenBy { it.createdAtEpochMs }
+            )
         }
         SortOrder.DUE_DATE -> items.sortedWith(
             compareByDescending<TaskEntity> { it.pinned }
@@ -143,7 +150,8 @@ private data class ViewControls(
     val searchQuery: String = "",
     val sortOrder: SortOrder = SortOrder.DEFAULT,
     val selectedLabelFilter: String? = null,
-    val isKanbanMode: Boolean = false
+    val isKanbanMode: Boolean = false,
+    val isReorderMode: Boolean = false
 )
 
 class PlanletViewModel(application: Application) : AndroidViewModel(application) {
@@ -151,7 +159,16 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     private val repo = app.repository
     private val prefs = app.preferences
 
-    private val _controls = MutableStateFlow(ViewControls())
+    private val _controls = MutableStateFlow(
+        ViewControls(
+            destination = when (prefs.settings.value.homeView) {
+                HomeView.TODAY -> NavDestination.Today
+                HomeView.INBOX -> NavDestination.Inbox
+                HomeView.UPCOMING -> NavDestination.Upcoming
+                HomeView.ALL_TASKS -> NavDestination.AllTasks
+            }
+        )
+    )
 
     val uiState: StateFlow<PlanletUiState> = combine(
         _controls,
@@ -167,7 +184,7 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         @Suppress("UNCHECKED_CAST")
         val accounts = arr[1] as List<AccountEntity>
         @Suppress("UNCHECKED_CAST")
-        val projects = arr[2] as List<ProjectEntity>
+        val rawProjects = arr[2] as List<ProjectEntity>
         @Suppress("UNCHECKED_CAST")
         val sections = arr[3] as List<SectionEntity>
         @Suppress("UNCHECKED_CAST")
@@ -175,6 +192,12 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         val syncState = arr[5] as SyncState
         val pendingCount = arr[6] as Int
         val settings = arr[7] as UserSettings
+
+        val projects = if (settings.projectsSortAlpha) {
+            rawProjects.sortedWith(compareByDescending<ProjectEntity> { it.isLocal }.thenBy { it.name.lowercase() })
+        } else {
+            rawProjects
+        }
 
         val todayIso = LocalDate.now().toString()
         val topLevel = tasks.filter { it.parentId.isNullOrBlank() }
@@ -206,6 +229,7 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
             sortOrder = controls.sortOrder,
             selectedLabelFilter = controls.selectedLabelFilter,
             isKanbanMode = controls.isKanbanMode,
+            isReorderMode = controls.isReorderMode,
             accounts = accounts,
             projects = projects,
             sections = sections,
@@ -229,6 +253,7 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         _controls.value = _controls.value.copy(
             destination = dest,
             selectedLabelFilter = null,
+            isReorderMode = false,
             isKanbanMode = if (dest is NavDestination.Project) _controls.value.isKanbanMode else false
         )
     }
@@ -238,7 +263,10 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setSortOrder(order: SortOrder) {
-        _controls.value = _controls.value.copy(sortOrder = order)
+        _controls.value = _controls.value.copy(
+            sortOrder = order,
+            isReorderMode = if (order != SortOrder.DEFAULT) false else _controls.value.isReorderMode
+        )
     }
 
     fun setLabelFilter(label: String?) {
@@ -249,7 +277,19 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleKanbanMode() {
-        _controls.value = _controls.value.copy(isKanbanMode = !_controls.value.isKanbanMode)
+        _controls.value = _controls.value.copy(
+            isKanbanMode = !_controls.value.isKanbanMode,
+            isReorderMode = false
+        )
+    }
+
+    fun toggleReorderMode() {
+        val next = !_controls.value.isReorderMode
+        _controls.value = _controls.value.copy(
+            isReorderMode = next,
+            sortOrder = if (next) SortOrder.DEFAULT else _controls.value.sortOrder,
+            isKanbanMode = if (next) false else _controls.value.isKanbanMode
+        )
     }
 
     fun triggerSync() {
@@ -273,7 +313,7 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
 
     fun saveTask(task: TaskEntity, previousProjectId: String? = null) {
         viewModelScope.launch {
-            repo.saveTask(task, previousProjectId)
+            repo.saveTask(task, previousProjectId, placeAtTop = prefs.settings.value.newTasksAtTop)
         }
     }
 
@@ -292,9 +332,21 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun reorderTask(orderedTaskIds: List<String>, taskId: String, moveUp: Boolean) {
+        viewModelScope.launch {
+            repo.reorderTask(orderedTaskIds, taskId, moveUp)
+        }
+    }
+
     fun deleteTask(taskId: String) {
         viewModelScope.launch {
             repo.deleteTask(taskId)
+        }
+    }
+
+    fun restoreDeletedTask(task: TaskEntity) {
+        viewModelScope.launch {
+            repo.restoreDeletedTask(task)
         }
     }
 
@@ -308,7 +360,7 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
                 parentId = parent.id,
                 title = clean
             )
-            repo.saveTask(subtask, null)
+            repo.saveTask(subtask, null, placeAtTop = false)
         }
     }
 
@@ -353,13 +405,27 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun importBackupJson(json: String): Int = repo.importBackupJson(json)
 
-    fun setThemeMode(mode: ThemeMode) {
-        prefs.setThemeMode(mode)
-    }
+    // ---- Settings setters ----
+    fun setThemeMode(mode: ThemeMode) = prefs.setThemeMode(mode)
+    fun setUseSystemAccent(enabled: Boolean) = prefs.setUseSystemAccent(enabled)
+    fun setFontScale(scale: Float) = prefs.setFontScale(scale)
+    fun setSlimMode(enabled: Boolean) = prefs.setSlimMode(enabled)
+    fun setShowDescriptionPreview(enabled: Boolean) = prefs.setShowDescriptionPreview(enabled)
+    fun setStrikeCompletedTasks(enabled: Boolean) = prefs.setStrikeCompletedTasks(enabled)
+    fun setShowTaskCounts(enabled: Boolean) = prefs.setShowTaskCounts(enabled)
+    fun setShowOverdueIndicator(enabled: Boolean) = prefs.setShowOverdueIndicator(enabled)
+    fun setFiltersListView(enabled: Boolean) = prefs.setFiltersListView(enabled)
+    fun setLanguage(language: AppLanguage) = prefs.setLanguage(language)
 
-    fun setLanguage(language: AppLanguage) {
-        prefs.setLanguage(language)
-    }
+    fun setHomeView(view: HomeView) = prefs.setHomeView(view)
+    fun setDatedPagesProjectId(projectId: String) = prefs.setDatedPagesProjectId(projectId)
+    fun setDefaultPriority(priority: Int) = prefs.setDefaultPriority(priority)
+    fun setNewTasksAtTop(atTop: Boolean) = prefs.setNewTasksAtTop(atTop)
+    fun setProjectsSortAlpha(alpha: Boolean) = prefs.setProjectsSortAlpha(alpha)
+    fun setSmartDateRecognition(enabled: Boolean) = prefs.setSmartDateRecognition(enabled)
+    fun setEnableMarkdown(enabled: Boolean) = prefs.setEnableMarkdown(enabled)
+    fun setKeyboardAutoCorrect(enabled: Boolean) = prefs.setKeyboardAutoCorrect(enabled)
+    fun setHapticFeedbackEnabled(enabled: Boolean) = prefs.setHapticFeedbackEnabled(enabled)
 
     fun setSyncInterval(minutes: Int) {
         prefs.setSyncIntervalMinutes(minutes)
@@ -369,9 +435,21 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     fun setNotificationsEnabled(enabled: Boolean) {
         prefs.setNotificationsEnabled(enabled)
         viewModelScope.launch {
-            if (enabled) {
-                app.reminderScheduler.rescheduleAll(app.database.dao())
-            }
+            if (enabled) app.reminderScheduler.rescheduleAll(app.database.dao())
         }
+    }
+
+    fun setDefaultReminderMinutes(minutes: Int?) = prefs.setDefaultReminderMinutes(minutes)
+
+    fun setMorningReminderForDateOnly(enabled: Boolean) {
+        prefs.setMorningReminderForDateOnly(enabled)
+        viewModelScope.launch {
+            app.reminderScheduler.rescheduleAll(app.database.dao())
+        }
+    }
+
+    fun setWidgetFilter(filter: String) {
+        prefs.setWidgetFilter(filter)
+        PlanletWidgetProvider.notifyDataChanged(app)
     }
 }

@@ -1,8 +1,12 @@
 package io.github.skyarse.planlet.util
 
+import io.github.skyarse.planlet.data.TaskEntity
+import io.github.skyarse.planlet.notifications.ReminderScheduler
+import io.github.skyarse.planlet.ui.buildPlanletTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -119,5 +123,37 @@ class RecurrenceAndSmartDateTest {
             listOf("https://aniliberty.top/anime/releases/test", "https://example.com/a"),
             urls
         )
+    }
+
+    @Test
+    fun morningReminderSchedulesAt9AmOnlyWhenEnabled() {
+        val zone = ZoneId.of("Europe/Moscow")
+        val dateOnlyTask = TaskEntity(
+            id = "t1",
+            projectId = "p1",
+            title = "Pay bill",
+            dueDateIso = "2026-12-20",
+            dueHasTime = false,
+            reminderMinutesBefore = null
+        )
+        assertNull(ReminderScheduler.computeTriggerEpochMs(dateOnlyTask, zone, morningReminderForDateOnly = false))
+        val triggerMs = ReminderScheduler.computeTriggerEpochMs(dateOnlyTask, zone, morningReminderForDateOnly = true)
+        assertNotNull(triggerMs)
+        val dt = Instant.ofEpochMilli(triggerMs!!).atZone(zone)
+        assertEquals(LocalDate.of(2026, 12, 20), dt.toLocalDate())
+        assertEquals(LocalTime.of(9, 0), dt.toLocalTime())
+
+        val noDateTask = dateOnlyTask.copy(dueDateIso = null)
+        assertNull(ReminderScheduler.computeTriggerEpochMs(noDateTask, zone, morningReminderForDateOnly = true))
+    }
+
+    @Test
+    fun unifiedTypographyScalesUniformlyWithSameFontFamily() {
+        val t100 = buildPlanletTypography(1.0f)
+        val t130 = buildPlanletTypography(1.3f)
+        assertEquals(t100.bodyLarge.fontFamily, t100.titleLarge.fontFamily)
+        assertEquals(t100.bodyLarge.fontFamily, t100.labelSmall.fontFamily)
+        assertTrue(t130.bodyLarge.fontSize.value > t100.bodyLarge.fontSize.value)
+        assertTrue(t130.labelSmall.fontSize.value > t100.labelSmall.fontSize.value)
     }
 }

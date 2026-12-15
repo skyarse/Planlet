@@ -9,7 +9,7 @@ android {
     namespace = "io.github.skyarse.planlet"
     compileSdk = 35
 
-    val appVersion = System.getenv("PLANLET_VERSION")?.takeIf { it.isNotBlank() } ?: "5.1.0"
+    val appVersion = System.getenv("PLANLET_VERSION")?.takeIf { it.isNotBlank() } ?: "5.2.0"
     val verParts = appVersion.split('.').mapNotNull { it.toIntOrNull() }
     val computedVersionCode = if (verParts.size >= 3) {
         verParts[0] * 10000 + verParts[1] * 100 + verParts[2]
@@ -27,6 +27,19 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -35,6 +48,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val hasKeystore = !System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()
+            signingConfig = if (hasKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
