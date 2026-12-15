@@ -40,7 +40,7 @@ enum class HomeView(val key: String) {
 data class UserSettings(
     // Appearance
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val useSystemAccent: Boolean = true,
+    val useSystemAccent: Boolean = false,
     val fontScale: Float = 1.0f,
     val slimMode: Boolean = true,
     val showDescriptionPreview: Boolean = true,
@@ -145,7 +145,7 @@ class AppPreferences(context: Context) {
         val defRemRaw = prefs.getInt(KEY_DEFAULT_REMINDER, -1)
         return UserSettings(
             themeMode = ThemeMode.fromKey(prefs.getString(KEY_THEME, null)),
-            useSystemAccent = prefs.getBoolean(KEY_SYSTEM_ACCENT, true),
+            useSystemAccent = prefs.getBoolean(KEY_SYSTEM_ACCENT, false),
             fontScale = prefs.getFloat(KEY_FONT_SCALE, 1.0f).coerceIn(0.8f, 1.4f),
             slimMode = prefs.getBoolean(KEY_SLIM_MODE, true),
             showDescriptionPreview = prefs.getBoolean(KEY_DESC_PREVIEW, true),

@@ -1,7 +1,9 @@
 package io.github.skyarse.planlet.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -470,7 +472,10 @@ fun PlanletScreen(
                         onClick = {
                             creatingTaskSectionId = null
                             creatingTask = true
-                        }
+                        },
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.action_add_task))
                     }
@@ -739,7 +744,10 @@ private fun PlanletDrawerContent(
         FilterEntry(NavDestination.AllTasks, stringResource(R.string.nav_all_tasks), c.allTasks, Icons.Rounded.TaskAlt, PlanletColors.AllTasksAccent, false)
     )
 
-    ModalDrawerSheet(modifier = Modifier.width(296.dp)) {
+    ModalDrawerSheet(
+        modifier = Modifier.width(292.dp),
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceVariant
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -913,49 +921,57 @@ private fun QuickFilterCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val container = if (selected) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.11f)
+    val container = if (selected) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.14f)
     Card(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
+        border = if (selected) BorderStroke(1.2.dp, accent.copy(alpha = 0.75f)) else null,
         colors = CardDefaults.cardColors(containerColor = container)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (showDot) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(PlanletColors.OverdueRed)
-                        )
-                    }
-                    if (count > 0) {
-                        Text(
-                            text = count.toString(),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = accent
-                        )
-                    }
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+                if (count > 0) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = accent
+                    )
                 }
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (showDot) {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(PlanletColors.OverdueRed)
+                    )
+                }
+            }
         }
     }
 }
@@ -968,40 +984,46 @@ private fun ProjectDrawerRow(
     onClick: () -> Unit
 ) {
     val dotColor = parseColorHexOrNull(project.colorHex) ?: MaterialTheme.colorScheme.primary
-    NavigationDrawerItem(
-        selected = selected,
-        onClick = onClick,
-        modifier = Modifier.height(42.dp),
-        icon = {
+    val bgColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.Center) {
             if (project.emoji.isNotBlank()) {
                 Text(project.emoji, style = MaterialTheme.typography.titleMedium)
             } else {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(9.dp)
                         .clip(CircleShape)
                         .background(dotColor)
                 )
             }
-        },
-        label = {
-            Text(
-                project.name,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        badge = {
-            if (count > 0) {
-                Text(
-                    count.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
-    )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = project.name,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (count > 0) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -1021,11 +1043,9 @@ private fun FlatTasksView(
         )
         return
     }
-    val itemSpacing = if (settings.slimMode) 4.dp else 8.dp
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(itemSpacing)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
     ) {
         items(tasks, key = { it.id }) { task ->
             val proj = projectsById[task.projectId]
@@ -1038,6 +1058,11 @@ private fun FlatTasksView(
                 onToggle = { onToggleTask(task, !task.checked) },
                 onSwipeDelete = { onDeleteTask(task) },
                 onClick = { onEditTask(task) }
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                modifier = Modifier.padding(start = 38.dp, end = 8.dp)
             )
         }
         item { Spacer(Modifier.height(72.dp)) }
@@ -1074,11 +1099,9 @@ private fun ProjectTasksView(
         return
     }
 
-    val itemSpacing = if (settings.slimMode) 4.dp else 8.dp
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(itemSpacing)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
     ) {
         if (project.description.isNotBlank()) {
             item(key = "project_desc") {
@@ -1086,7 +1109,7 @@ private fun ProjectTasksView(
                     text = project.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
@@ -1106,6 +1129,11 @@ private fun ProjectTasksView(
                 onToggle = { onToggleTask(task, !task.checked) },
                 onSwipeDelete = { onDeleteTask(task) },
                 onClick = { onEditTask(task) }
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                modifier = Modifier.padding(start = 38.dp, end = 8.dp)
             )
         }
 
@@ -1140,6 +1168,11 @@ private fun ProjectTasksView(
                         onToggle = { onToggleTask(task, !task.checked) },
                         onSwipeDelete = { onDeleteTask(task) },
                         onClick = { onEditTask(task) }
+                    )
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(start = 38.dp, end = 8.dp)
                     )
                 }
             }
@@ -1223,6 +1256,7 @@ private fun ProjectKanbanView(
                                 projectLabel = null,
                                 settings = settings,
                                 subtasks = subtasksProvider(task.id),
+                                elevatedCard = true,
                                 onToggle = { onToggleTask(task, !task.checked) },
                                 onClick = { onEditTask(task) },
                                 moveTargets = if (columns.size > 1) columns else emptyList(),
@@ -1401,6 +1435,7 @@ private fun TaskRowCard(
     projectLabel: String?,
     settings: UserSettings,
     subtasks: List<TaskEntity>,
+    elevatedCard: Boolean = false,
     isReorderMode: Boolean = false,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
@@ -1423,15 +1458,14 @@ private fun TaskRowCard(
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
     var moveMenuOpen by remember { mutableStateOf(false) }
 
-    val cardVertPad = if (settings.slimMode) 6.dp else 11.dp
-    val cardHorizPad = if (settings.slimMode) 10.dp else 13.dp
+    val cardVertPad = if (settings.slimMode) 7.dp else 11.dp
+    val cardHorizPad = if (elevatedCard) 10.dp else 8.dp
+    val rowBg = if (elevatedCard) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.background
 
-    Card(
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+        shape = RoundedCornerShape(if (elevatedCard) 10.dp else 8.dp),
+        color = rowBg
     ) {
         Row(
             modifier = Modifier
@@ -1439,16 +1473,36 @@ private fun TaskRowCard(
                 .padding(horizontal = cardHorizPad, vertical = cardVertPad),
             verticalAlignment = Alignment.Top
         ) {
-            IconButton(
-                onClick = onToggle,
-                modifier = Modifier.size(28.dp)
+            // Rounded-square checkbox matching Planlet desktop
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onToggle),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (task.checked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = null,
-                    tint = if (task.checked) PlanletColors.TodayGreen else prioColor,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .then(
+                            if (task.checked) {
+                                Modifier.background(PlanletColors.TodayGreen)
+                            } else {
+                                Modifier.border(1.6.dp, prioColor, RoundedCornerShape(5.dp))
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (task.checked) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
             }
             Spacer(Modifier.width(7.dp))
             Column(
