@@ -4,38 +4,56 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Subtle drop shadow inside 66dp safe zone (max radius ~28.5dp from center 54,54) -->
+    <path
+        android:fillColor="#260F172A"
+        android:pathData="M39.5,33.5h23l11.5,11.5v27c0,3.04 -2.46,5.5 -5.5,5.5h-29c-3.04,0 -5.5,-2.46 -5.5,-5.5v-33c0,-3.04 2.46,-5.5 5.5,-5.5z" />
+
+    <!-- Centered checklist sheet: x in [34, 74], y in [32, 76], corner radius 5.5 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,26h30l14,14v42c0,3.3 -2.7,6 -6,6H34c-3.3,0 -6,-2.7 -6,-6V32c0,-3.3 2.7,-6 6,-6z" />
+        android:pathData="M39.5,32h23l11.5,11.5v27c0,3.04 -2.46,5.5 -5.5,5.5h-29c-3.04,0 -5.5,-2.46 -5.5,-5.5v-33c0,-3.04 2.46,-5.5 5.5,-5.5z" />
+
+    <!-- Folded top-right corner flap -->
     <path
-        android:fillColor="#DBEAFE"
-        android:pathData="M64,26v14h14z" />
+        android:fillColor="#93C5FD"
+        android:pathData="M62.5,32v8c0,1.93 1.57,3.5 3.5,3.5h8z" />
+
+    <!-- Row 1: Completed task (green badge + checkmark + blue bar) -->
     <path
-        android:fillColor="#22C55E"
-        android:pathData="M42,49m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+        android:fillColor="#10B981"
+        android:pathData="M43.5,45.5m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.2"
+        android:strokeWidth="1.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M39.6,49.2l1.8,1.8l3.4,-3.6" />
+        android:pathData="M41.3,45.6l1.6,1.6l3.0,-3.2" />
     <path
-        android:fillColor="#2563EB"
-        android:pathData="M51,47h19a2,2 0,0 1,0 4H51a2,2 0,0 1,0 -4z" />
+        android:fillColor="#1E40AF"
+        android:fillAlpha="0.88"
+        android:pathData="M53.4,43.6h12.2a1.9,1.9 0,0 1,0 3.8h-12.2a1.9,1.9 0,0 1,0 -3.8z" />
+
+    <!-- Row 2: Active task -->
     <path
-        android:strokeColor="#2563EB"
-        android:strokeWidth="2.4"
+        android:strokeColor="#3B82F6"
+        android:strokeWidth="1.6"
         android:fillColor="#00000000"
-        android:pathData="M42,61m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+        android:pathData="M43.5,56.5m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
     <path
-        android:fillColor="#94A3B8"
-        android:pathData="M51,59h17a2,2 0,0 1,0 4H51a2,2 0,0 1,0 -4z" />
+        android:fillColor="#64748B"
+        android:fillAlpha="0.76"
+        android:pathData="M53.4,54.6h12.2a1.9,1.9 0,0 1,0 3.8h-12.2a1.9,1.9 0,0 1,0 -3.8z" />
+
+    <!-- Row 3: Next task -->
     <path
         android:strokeColor="#94A3B8"
-        android:strokeWidth="2.4"
+        android:strokeWidth="1.6"
         android:fillColor="#00000000"
-        android:pathData="M42,73m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+        android:pathData="M43.5,67m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
     <path
-        android:fillColor="#CBD5E1"
-        android:pathData="M51,71h13a2,2 0,0 1,0 4H51a2,2 0,0 1,0 -4z" />
+        android:fillColor="#94A3B8"
+        android:fillAlpha="0.72"
+        android:pathData="M53.4,65.1h7.8a1.9,1.9 0,0 1,0 3.8h-7.8a1.9,1.9 0,0 1,0 -3.8z" />
 </vector>

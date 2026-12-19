@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudQueue
@@ -114,6 +115,7 @@ import io.github.skyarse.planlet.caldav.VtodoCodec
 import io.github.skyarse.planlet.data.LocalIds
 import io.github.skyarse.planlet.data.ProjectEntity
 import io.github.skyarse.planlet.data.SectionEntity
+import io.github.skyarse.planlet.data.SidebarFilterKeys
 import io.github.skyarse.planlet.data.TaskEntity
 import io.github.skyarse.planlet.data.UserSettings
 import io.github.skyarse.planlet.util.MarkdownFormatter
@@ -160,6 +162,8 @@ fun PlanletScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val collapsedSections = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedSubtasks = remember { mutableStateMapOf<String, Boolean>() }
+    val dataClearedToast = stringResource(R.string.settings_data_cleared_toast)
 
     BackHandler(enabled = showSettingsScreen) {
         showSettingsScreen = false
@@ -202,7 +206,13 @@ fun PlanletScreen(
             onRequestNotificationPermission = onRequestNotificationPermission,
             onConnectAccountClick = { showCalDavDialog = true },
             onExportBackup = onExportBackup,
-            onImportBackup = onImportBackup
+            onImportBackup = onImportBackup,
+            onDataCleared = {
+                showSettingsScreen = false
+                scope.launch {
+                    snackbarHostState.showSnackbar(dataClearedToast, duration = SnackbarDuration.Short)
+                }
+            }
         )
         if (showCalDavDialog) {
             CalDavConnectDialog(
@@ -240,11 +250,17 @@ fun PlanletScreen(
         if (settings.hapticFeedbackEnabled) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
+        if (nextChecked) {
+            viewModel.playCompleteSound()
+        }
         val snapshot = task
         scope.launch {
             val result = viewModel.toggleTaskCheckedResult(task.id, nextChecked)
-            snackbarHostState.currentSnackbarData?.dismiss()
             val rolledDate = result?.rolledToDateIso
+            if (!settings.completeWithUndo && rolledDate == null) {
+                return@launch
+            }
+            snackbarHostState.currentSnackbarData?.dismiss()
             val msg = when {
                 rolledDate != null -> String.format(recurringRolledFmt, rolledDate)
                 nextChecked -> completedToast
@@ -568,6 +584,8 @@ fun PlanletScreen(
                                 tasks = projectTasks,
                                 settings = settings,
                                 subtasksProvider = { uiState.subtasksOf(it) },
+                                expandedSubtasks = expandedSubtasks,
+                                onToggleSubtasksExpand = { id, next -> expandedSubtasks[id] = next },
                                 onToggleTask = ::handleToggleTask,
                                 onEditTask = { editingTask = it },
                                 onAddTaskInSection = { secId ->
@@ -586,6 +604,8 @@ fun PlanletScreen(
                                 settings = settings,
                                 isReorderMode = uiState.isReorderMode,
                                 subtasksProvider = { uiState.subtasksOf(it) },
+                                expandedSubtasks = expandedSubtasks,
+                                onToggleSubtasksExpand = { id, next -> expandedSubtasks[id] = next },
                                 collapsedSections = collapsedSections,
                                 onToggleSectionCollapse = { id ->
                                     collapsedSections[id] = !(collapsedSections[id] ?: false)
@@ -612,6 +632,8 @@ fun PlanletScreen(
                             projectsById = projectsById,
                             settings = settings,
                             subtasksProvider = { uiState.subtasksOf(it) },
+                            expandedSubtasks = expandedSubtasks,
+                            onToggleSubtasksExpand = { id, next -> expandedSubtasks[id] = next },
                             onToggleTask = ::handleToggleTask,
                             onDeleteTask = ::handleSwipeDelete,
                             onEditTask = { editingTask = it }
@@ -735,14 +757,15 @@ private fun PlanletDrawerContent(
 ) {
     val settings = uiState.settings
     val c = uiState.counts
-    val filterItems = listOf(
-        FilterEntry(NavDestination.Inbox, stringResource(R.string.nav_inbox), c.inbox, Icons.Rounded.Inbox, PlanletColors.InboxAccent, false),
-        FilterEntry(NavDestination.Today, stringResource(R.string.nav_today), c.today, Icons.Rounded.Star, PlanletColors.TodayAccent, c.todayHasOverdue && settings.showOverdueIndicator),
-        FilterEntry(NavDestination.Upcoming, stringResource(R.string.nav_upcoming), c.upcoming, Icons.Rounded.CalendarMonth, PlanletColors.UpcomingAccent, false),
-        FilterEntry(NavDestination.Labels, stringResource(R.string.nav_labels), c.labels, Icons.Rounded.Label, PlanletColors.LabelsAccent, false),
-        FilterEntry(NavDestination.Completed, stringResource(R.string.nav_completed), c.completed, Icons.Rounded.CheckCircle, PlanletColors.CompletedAccent, false),
-        FilterEntry(NavDestination.AllTasks, stringResource(R.string.nav_all_tasks), c.allTasks, Icons.Rounded.TaskAlt, PlanletColors.AllTasksAccent, false)
+    val allFilterMap = mapOf(
+        SidebarFilterKeys.INBOX to FilterEntry(NavDestination.Inbox, stringResource(R.string.nav_inbox), c.inbox, Icons.Rounded.Inbox, PlanletColors.InboxAccent, false),
+        SidebarFilterKeys.TODAY to FilterEntry(NavDestination.Today, stringResource(R.string.nav_today), c.today, Icons.Rounded.Star, PlanletColors.TodayAccent, c.todayHasOverdue && settings.showOverdueIndicator),
+        SidebarFilterKeys.UPCOMING to FilterEntry(NavDestination.Upcoming, stringResource(R.string.nav_upcoming), c.upcoming, Icons.Rounded.CalendarMonth, PlanletColors.UpcomingAccent, false),
+        SidebarFilterKeys.LABELS to FilterEntry(NavDestination.Labels, stringResource(R.string.nav_labels), c.labels, Icons.Rounded.Label, PlanletColors.LabelsAccent, false),
+        SidebarFilterKeys.COMPLETED to FilterEntry(NavDestination.Completed, stringResource(R.string.nav_completed), c.completed, Icons.Rounded.CheckCircle, PlanletColors.CompletedAccent, false),
+        SidebarFilterKeys.ALL_TASKS to FilterEntry(NavDestination.AllTasks, stringResource(R.string.nav_all_tasks), c.allTasks, Icons.Rounded.TaskAlt, PlanletColors.AllTasksAccent, false)
     )
+    val filterItems = settings.visibleFilters.mapNotNull { allFilterMap[it] }
 
     ModalDrawerSheet(
         modifier = Modifier.width(292.dp),
@@ -1032,6 +1055,8 @@ private fun FlatTasksView(
     projectsById: Map<String, ProjectEntity>,
     settings: UserSettings,
     subtasksProvider: (String) -> List<TaskEntity>,
+    expandedSubtasks: Map<String, Boolean>,
+    onToggleSubtasksExpand: (String, Boolean) -> Unit,
     onToggleTask: (TaskEntity, Boolean) -> Unit,
     onDeleteTask: (TaskEntity) -> Unit,
     onEditTask: (TaskEntity) -> Unit
@@ -1049,16 +1074,29 @@ private fun FlatTasksView(
     ) {
         items(tasks, key = { it.id }) { task ->
             val proj = projectsById[task.projectId]
+            val subs = subtasksProvider(task.id)
+            val defaultExpanded = subs.any { !it.checked } || settings.alwaysShowCompletedSubtasks
+            val isSubExpanded = expandedSubtasks[task.id] ?: defaultExpanded
             SwipeableTaskRow(
                 task = task,
                 projectLabel = proj?.let { if (it.emoji.isNotBlank()) "${it.emoji} ${it.name}" else it.name },
                 settings = settings,
-                subtasks = subtasksProvider(task.id),
+                subtasks = subs,
+                subtasksExpanded = isSubExpanded,
+                onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
                 swipeEnabled = true,
                 onToggle = { onToggleTask(task, !task.checked) },
                 onSwipeDelete = { onDeleteTask(task) },
                 onClick = { onEditTask(task) }
             )
+            if (subs.isNotEmpty() && isSubExpanded) {
+                InlineSubtasksList(
+                    subtasks = subs,
+                    settings = settings,
+                    onToggleSubtask = onToggleTask,
+                    onEditSubtask = onEditTask
+                )
+            }
             HorizontalDivider(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -1077,6 +1115,8 @@ private fun ProjectTasksView(
     settings: UserSettings,
     isReorderMode: Boolean,
     subtasksProvider: (String) -> List<TaskEntity>,
+    expandedSubtasks: Map<String, Boolean>,
+    onToggleSubtasksExpand: (String, Boolean) -> Unit,
     collapsedSections: Map<String, Boolean>,
     onToggleSectionCollapse: (String) -> Unit,
     onToggleTask: (TaskEntity, Boolean) -> Unit,
@@ -1115,11 +1155,16 @@ private fun ProjectTasksView(
         }
 
         itemsIndexed(unsectioned, key = { _, t -> t.id }) { idx, task ->
+            val subs = subtasksProvider(task.id)
+            val defaultExpanded = subs.any { !it.checked } || settings.alwaysShowCompletedSubtasks
+            val isSubExpanded = expandedSubtasks[task.id] ?: defaultExpanded
             SwipeableTaskRow(
                 task = task,
                 projectLabel = null,
                 settings = settings,
-                subtasks = subtasksProvider(task.id),
+                subtasks = subs,
+                subtasksExpanded = isSubExpanded,
+                onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
                 swipeEnabled = !isReorderMode,
                 isReorderMode = isReorderMode,
                 canMoveUp = idx > 0,
@@ -1130,6 +1175,14 @@ private fun ProjectTasksView(
                 onSwipeDelete = { onDeleteTask(task) },
                 onClick = { onEditTask(task) }
             )
+            if (subs.isNotEmpty() && isSubExpanded) {
+                InlineSubtasksList(
+                    subtasks = subs,
+                    settings = settings,
+                    onToggleSubtask = onToggleTask,
+                    onEditSubtask = onEditTask
+                )
+            }
             HorizontalDivider(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -1154,11 +1207,16 @@ private fun ProjectTasksView(
             }
             if (!collapsed) {
                 itemsIndexed(secTasks, key = { _, t -> t.id }) { idx, task ->
+                    val subs = subtasksProvider(task.id)
+                    val defaultExpanded = subs.any { !it.checked } || settings.alwaysShowCompletedSubtasks
+                    val isSubExpanded = expandedSubtasks[task.id] ?: defaultExpanded
                     SwipeableTaskRow(
                         task = task,
                         projectLabel = null,
                         settings = settings,
-                        subtasks = subtasksProvider(task.id),
+                        subtasks = subs,
+                        subtasksExpanded = isSubExpanded,
+                        onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
                         swipeEnabled = !isReorderMode,
                         isReorderMode = isReorderMode,
                         canMoveUp = idx > 0,
@@ -1169,6 +1227,14 @@ private fun ProjectTasksView(
                         onSwipeDelete = { onDeleteTask(task) },
                         onClick = { onEditTask(task) }
                     )
+                    if (subs.isNotEmpty() && isSubExpanded) {
+                        InlineSubtasksList(
+                            subtasks = subs,
+                            settings = settings,
+                            onToggleSubtask = onToggleTask,
+                            onEditSubtask = onEditTask
+                        )
+                    }
                     HorizontalDivider(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -1188,6 +1254,8 @@ private fun ProjectKanbanView(
     tasks: List<TaskEntity>,
     settings: UserSettings,
     subtasksProvider: (String) -> List<TaskEntity>,
+    expandedSubtasks: Map<String, Boolean>,
+    onToggleSubtasksExpand: (String, Boolean) -> Unit,
     onToggleTask: (TaskEntity, Boolean) -> Unit,
     onEditTask: (TaskEntity) -> Unit,
     onAddTaskInSection: (String?) -> Unit,
@@ -1251,17 +1319,33 @@ private fun ProjectKanbanView(
                         contentPadding = PaddingValues(bottom = 64.dp)
                     ) {
                         items(colTasks, key = { it.id }) { task ->
-                            TaskRowCard(
-                                task = task,
-                                projectLabel = null,
-                                settings = settings,
-                                subtasks = subtasksProvider(task.id),
-                                elevatedCard = true,
-                                onToggle = { onToggleTask(task, !task.checked) },
-                                onClick = { onEditTask(task) },
-                                moveTargets = if (columns.size > 1) columns else emptyList(),
-                                onMoveToSection = { targetSec -> onMoveTaskToSection(task.id, targetSec) }
-                            )
+                            val subs = subtasksProvider(task.id)
+                            val defaultExpanded = subs.any { !it.checked } || settings.alwaysShowCompletedSubtasks
+                            val isSubExpanded = expandedSubtasks[task.id] ?: defaultExpanded
+                            Column {
+                                TaskRowCard(
+                                    task = task,
+                                    projectLabel = null,
+                                    settings = settings,
+                                    subtasks = subs,
+                                    subtasksExpanded = isSubExpanded,
+                                    onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
+                                    elevatedCard = true,
+                                    onToggle = { onToggleTask(task, !task.checked) },
+                                    onClick = { onEditTask(task) },
+                                    moveTargets = if (columns.size > 1) columns else emptyList(),
+                                    onMoveToSection = { targetSec -> onMoveTaskToSection(task.id, targetSec) }
+                                )
+                                if (subs.isNotEmpty() && isSubExpanded) {
+                                    InlineSubtasksList(
+                                        subtasks = subs,
+                                        settings = settings,
+                                        startIndent = 18.dp,
+                                        onToggleSubtask = onToggleTask,
+                                        onEditSubtask = onEditTask
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1348,6 +1432,8 @@ private fun SwipeableTaskRow(
     projectLabel: String?,
     settings: UserSettings,
     subtasks: List<TaskEntity>,
+    subtasksExpanded: Boolean = false,
+    onToggleSubtasksExpand: () -> Unit = {},
     swipeEnabled: Boolean,
     isReorderMode: Boolean = false,
     canMoveUp: Boolean = false,
@@ -1364,6 +1450,8 @@ private fun SwipeableTaskRow(
             projectLabel = projectLabel,
             settings = settings,
             subtasks = subtasks,
+            subtasksExpanded = subtasksExpanded,
+            onToggleSubtasksExpand = onToggleSubtasksExpand,
             isReorderMode = isReorderMode,
             canMoveUp = canMoveUp,
             canMoveDown = canMoveDown,
@@ -1422,6 +1510,8 @@ private fun SwipeableTaskRow(
             projectLabel = projectLabel,
             settings = settings,
             subtasks = subtasks,
+            subtasksExpanded = subtasksExpanded,
+            onToggleSubtasksExpand = onToggleSubtasksExpand,
             onToggle = onToggle,
             onClick = onClick
         )
@@ -1435,6 +1525,8 @@ private fun TaskRowCard(
     projectLabel: String?,
     settings: UserSettings,
     subtasks: List<TaskEntity>,
+    subtasksExpanded: Boolean = false,
+    onToggleSubtasksExpand: () -> Unit = {},
     elevatedCard: Boolean = false,
     isReorderMode: Boolean = false,
     canMoveUp: Boolean = false,
@@ -1453,7 +1545,10 @@ private fun TaskRowCard(
         else -> MaterialTheme.colorScheme.outline
     }
     val todayIso = remember { LocalDate.now().toString() }
-    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
+    val timeFmt = remember(settings.use24HourClock) {
+        DateTimeFormatter.ofPattern(if (settings.use24HourClock) "HH:mm" else "h:mm a")
+            .withZone(ZoneId.systemDefault())
+    }
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
     var moveMenuOpen by remember { mutableStateOf(false) }
@@ -1517,6 +1612,19 @@ private fun TaskRowCard(
                         color = if (task.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
+                    if (subtasks.isNotEmpty() && !isReorderMode) {
+                        IconButton(
+                            onClick = onToggleSubtasksExpand,
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (subtasksExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                                contentDescription = stringResource(R.string.action_toggle_subtasks),
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     if (task.pinned) {
                         Icon(
                             Icons.Rounded.PushPin,
@@ -1644,7 +1752,12 @@ private fun TaskRowCard(
                         if (subtasks.isNotEmpty()) {
                             val doneCount = subtasks.count { it.checked }
                             Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = onToggleSubtasksExpand,
+                                color = if (subtasksExpanded) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Row(
@@ -1652,10 +1765,16 @@ private fun TaskRowCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Icon(Icons.Rounded.SubdirectoryArrowRight, null, modifier = Modifier.size(11.dp))
+                                    Icon(
+                                        Icons.Rounded.SubdirectoryArrowRight,
+                                        null,
+                                        modifier = Modifier.size(11.dp),
+                                        tint = if (subtasksExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Text(
                                         text = "$doneCount/${subtasks.size}",
-                                        style = MaterialTheme.typography.labelSmall
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (subtasksExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -1675,6 +1794,104 @@ private fun TaskRowCard(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineSubtasksList(
+    subtasks: List<TaskEntity>,
+    settings: UserSettings,
+    startIndent: androidx.compose.ui.unit.Dp = 34.dp,
+    onToggleSubtask: (TaskEntity, Boolean) -> Unit,
+    onEditSubtask: (TaskEntity) -> Unit
+) {
+    val visibleSubtasks = if (settings.alwaysShowCompletedSubtasks || subtasks.none { !it.checked }) {
+        subtasks
+    } else {
+        subtasks.filter { !it.checked }
+    }
+    if (visibleSubtasks.isEmpty()) return
+
+    val todayIso = remember { LocalDate.now().toString() }
+    val rowPad = if (settings.slimMode) 4.dp else 7.dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = startIndent, end = 8.dp, bottom = 4.dp)
+    ) {
+        visibleSubtasks.forEach { sub ->
+            val subPrioColor = when (sub.priority) {
+                VtodoCodec.PRIORITY_1 -> PlanletColors.Priority1
+                VtodoCodec.PRIORITY_2 -> PlanletColors.Priority2
+                VtodoCodec.PRIORITY_3 -> PlanletColors.Priority3
+                else -> MaterialTheme.colorScheme.outline
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onEditSubtask(sub) }
+                    .padding(horizontal = 6.dp, vertical = rowPad),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { onToggleSubtask(sub, !sub.checked) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(15.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .then(
+                                if (sub.checked) {
+                                    Modifier.background(PlanletColors.TodayGreen)
+                                } else {
+                                    Modifier.border(1.4.dp, subPrioColor, RoundedCornerShape(4.dp))
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (sub.checked) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = sub.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textDecoration = if (sub.checked && settings.strikeCompletedTasks) TextDecoration.LineThrough else null,
+                    color = if (sub.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!sub.dueDateIso.isNullOrBlank()) {
+                    val isOverdue = !sub.checked && sub.dueDateIso < todayIso
+                    val isToday = sub.dueDateIso == todayIso
+                    val badgeColor = when {
+                        isOverdue -> PlanletColors.OverdueRed
+                        isToday -> PlanletColors.TodayGreen
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = formatDateShort(sub.dueDateIso),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeColor
+                    )
                 }
             }
         }

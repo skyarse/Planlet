@@ -210,7 +210,7 @@ fun TaskEditorSheet(
             if (smartDateMatch != null) {
                 val formattedDate = formatDateShort(smartDateMatch.date.toString())
                 val formattedSummary = if (smartDateMatch.time != null) {
-                    "$formattedDate ${String.format(Locale.US, "%02d:%02d", smartDateMatch.time.hour, smartDateMatch.time.minute)}"
+                    "$formattedDate ${formatClockTime(smartDateMatch.time.hour, smartDateMatch.time.minute, settings.use24HourClock)}"
                 } else {
                     formattedDate
                 }
@@ -375,7 +375,7 @@ fun TaskEditorSheet(
                         leadingIcon = { Icon(Icons.Rounded.AccessTime, null, Modifier.size(16.dp)) },
                         label = {
                             Text(
-                                if (dueHasTime) String.format(Locale.US, "%02d:%02d", dueHour, dueMinute)
+                                if (dueHasTime) formatClockTime(dueHour, dueMinute, settings.use24HourClock)
                                 else stringResource(R.string.task_set_time),
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -453,8 +453,13 @@ fun TaskEditorSheet(
                             listOf(
                                 null to stringResource(R.string.task_reminder_none),
                                 0 to stringResource(R.string.task_reminder_at_due),
+                                10 to stringResource(R.string.task_reminder_10m),
                                 15 to stringResource(R.string.task_reminder_15m),
+                                30 to stringResource(R.string.task_reminder_30m),
+                                45 to stringResource(R.string.task_reminder_45m),
                                 60 to stringResource(R.string.task_reminder_1h),
+                                120 to stringResource(R.string.task_reminder_2h),
+                                180 to stringResource(R.string.task_reminder_3h),
                                 1440 to stringResource(R.string.task_reminder_1d)
                             ).forEach { (mins, label) ->
                                 DropdownMenuItem(
@@ -676,7 +681,7 @@ fun TaskEditorSheet(
         val timeState = rememberTimePickerState(
             initialHour = dueHour,
             initialMinute = dueMinute,
-            is24Hour = true
+            is24Hour = settings.use24HourClock
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
@@ -731,13 +736,29 @@ private fun repeatLabel(rrule: String): String = when (rrule.trim().uppercase())
 }
 
 @Composable
-private fun reminderLabel(minutes: Int?): String = when (minutes) {
+fun reminderLabel(minutes: Int?): String = when (minutes) {
     null -> stringResource(R.string.task_reminder_none)
     0 -> stringResource(R.string.task_reminder_at_due)
+    10 -> stringResource(R.string.task_reminder_10m)
     15 -> stringResource(R.string.task_reminder_15m)
+    30 -> stringResource(R.string.task_reminder_30m)
+    45 -> stringResource(R.string.task_reminder_45m)
     60 -> stringResource(R.string.task_reminder_1h)
+    120 -> stringResource(R.string.task_reminder_2h)
+    180 -> stringResource(R.string.task_reminder_3h)
     1440 -> stringResource(R.string.task_reminder_1d)
     else -> stringResource(R.string.settings_sync_minutes, minutes)
+}
+
+fun formatClockTime(hour: Int, minute: Int, use24h: Boolean): String {
+    if (use24h) return String.format(Locale.US, "%02d:%02d", hour, minute)
+    val amPm = if (hour < 12) "AM" else "PM"
+    val h12 = when {
+        hour == 0 -> 12
+        hour > 12 -> hour - 12
+        else -> hour
+    }
+    return String.format(Locale.US, "%d:%02d %s", h12, minute, amPm)
 }
 
 @Composable

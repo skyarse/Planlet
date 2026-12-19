@@ -103,6 +103,20 @@ class SyncRepository(
         credentials.removePassword(accountId)
     }
 
+    suspend fun clearAllLocalData(inboxName: String) = withContext(Dispatchers.IO) {
+        val accounts = dao.getAccounts()
+        val tasks = dao.getActiveTasksWithDue()
+        for (task in tasks) {
+            reminderScheduler.cancelForTask(task.id)
+        }
+        dao.clearAllData()
+        for (acc in accounts) {
+            credentials.removePassword(acc.id)
+        }
+        ensureLocalInbox(inboxName)
+        PlanletWidgetProvider.notifyDataChanged(context)
+    }
+
     suspend fun syncAll(): Result<Unit> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             _syncState.value = SyncState(isSyncing = true, lastError = null)

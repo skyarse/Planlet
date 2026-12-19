@@ -95,6 +95,29 @@ private val DarkScheme = darkColorScheme(
     outlineVariant = PlanletColors.DividerDark
 )
 
+private val DarkBlueScheme = darkColorScheme(
+    primary = Color(0xFF62A0EA),
+    onPrimary = Color(0xFF0A101B),
+    primaryContainer = Color(0xFF2A303A),
+    onPrimaryContainer = Color(0xFFDBEAFE),
+    secondary = Color(0xFF9AA4B2),
+    secondaryContainer = Color(0xFF1E2026),
+    onSecondaryContainer = Color(0xFFE6E9EF),
+    background = Color(0xFF0C0D12),
+    onBackground = Color(0xFFE6E9EF),
+    surface = Color(0xFF0C0D12),
+    onSurface = Color(0xFFE6E9EF),
+    surfaceVariant = Color(0xFF14151A),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceContainerLowest = Color(0xFF090A0E),
+    surfaceContainerLow = Color(0xFF16171D),
+    surfaceContainer = Color(0xFF14151A),
+    surfaceContainerHigh = Color(0xFF1E2026),
+    surfaceContainerHighest = Color(0xFF2A2D34),
+    outline = Color(0xFF3E4452),
+    outlineVariant = Color(0xFF2D2F35)
+)
+
 /**
  * Single consistent typography scale matching desktop Planlet proportions:
  * uniform SansSerif family, 0sp tracking, crisp compact 100% baseline.
@@ -179,13 +202,14 @@ fun PlanletTheme(
     val darkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.DARK_BLUE -> true
     }
     val context = LocalContext.current
     val colorScheme = when {
         useSystemAccent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
+        themeMode == ThemeMode.DARK_BLUE -> DarkBlueScheme
         darkTheme -> DarkScheme
         else -> LightScheme
     }

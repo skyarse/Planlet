@@ -59,8 +59,13 @@
     <string name="task_reminder">Напоминание</string>
     <string name="task_reminder_none">Выкл</string>
     <string name="task_reminder_at_due">В срок</string>
+    <string name="task_reminder_10m">За 10 мин</string>
     <string name="task_reminder_15m">За 15 мин</string>
+    <string name="task_reminder_30m">За 30 мин</string>
+    <string name="task_reminder_45m">За 45 мин</string>
     <string name="task_reminder_1h">За 1 час</string>
+    <string name="task_reminder_2h">За 2 часа</string>
+    <string name="task_reminder_3h">За 3 часа</string>
     <string name="task_reminder_1d">За 1 день</string>
     <string name="task_pin">Закрепить</string>
     <string name="task_subtasks">Подзадачи</string>
@@ -93,6 +98,7 @@
     <string name="settings_theme_system">Системная</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Тёмная</string>
+    <string name="settings_theme_dark_blue">Тёмно-синяя</string>
     <string name="settings_language">Язык</string>
     <string name="settings_language_system">Системный</string>
     <string name="settings_language_en">English</string>
@@ -177,4 +183,58 @@
     <string name="action_reorder_start">Изменить порядок</string>
     <string name="action_reorder_done">Готово</string>
     <string name="task_deleted_toast">Задача удалена</string>
+
+    <!-- v5.3.0 categorized settings, desktop parity & inline subtasks -->
+    <string name="settings_cat_accounts">Аккаунты</string>
+    <string name="settings_cat_accounts_sub">Синхронизация CalDAV и интервал</string>
+    <string name="settings_cat_home">Домашний экран</string>
+    <string name="settings_cat_home_sub">Раздел, открываемый при запуске</string>
+    <string name="settings_cat_general">Общие</string>
+    <string name="settings_cat_general_sub">Язык, дата и время, сортировка проектов</string>
+    <string name="settings_cat_tasks">Настройки задач</string>
+    <string name="settings_cat_tasks_sub">Выполнение, приоритет, напоминания, текст</string>
+    <string name="settings_cat_sidebar">Боковая панель</string>
+    <string name="settings_cat_sidebar_sub">Фильтры, вид сетки и счётчики задач</string>
+    <string name="settings_cat_appearance">Внешний вид</string>
+    <string name="settings_cat_appearance_sub">Тема, цвета, размер шрифта, плотность</string>
+    <string name="settings_cat_backups">Виджет и резервные копии</string>
+    <string name="settings_cat_backups_sub">Виджет рабочего стола и JSON-бэкап</string>
+    <string name="settings_cat_privacy">Приватность</string>
+
+    <string name="settings_sec_reminders">Напоминания</string>
+    <string name="settings_sec_datetime">Дата и время</string>
+    <string name="settings_sec_projects">Проекты</string>
+    <string name="settings_sec_widget">Виджет рабочего стола</string>
+    <string name="settings_sec_sync">Синхронизация</string>
+    <string name="settings_sec_task_list">Список задач</string>
+    <string name="settings_sec_editing">Редактирование и ввод</string>
+
+    <string name="settings_clock_format">Формат времени</string>
+    <string name="settings_clock_24h">24ч</string>
+    <string name="settings_clock_12h">12ч</string>
+    <string name="settings_start_week">Начало недели</string>
+    <string name="weekday_mon">Понедельник</string>
+    <string name="weekday_tue">Вторник</string>
+    <string name="weekday_wed">Среда</string>
+    <string name="weekday_thu">Четверг</string>
+    <string name="weekday_fri">Пятница</string>
+    <string name="weekday_sat">Суббота</string>
+    <string name="weekday_sun">Воскресенье</string>
+    <string name="settings_projects_order">Направление сортировки</string>
+    <string name="settings_order_asc">А → Я</string>
+    <string name="settings_order_desc">Я → А</string>
+    <string name="settings_complete_behavior">Выполнение задачи</string>
+    <string name="settings_complete_instant">Мгновенно</string>
+    <string name="settings_complete_undo">С отменой (Undo)</string>
+    <string name="settings_always_show_completed_subtasks">Всегда показывать выполненные подзадачи</string>
+    <string name="settings_task_complete_tone">Звук при выполнении задачи</string>
+    <string name="settings_show_in_sidebar">Видимые фильтры и порядок</string>
+    <string name="settings_home_filters">Фильтры</string>
+    <string name="settings_home_projects">Проекты</string>
+    <string name="settings_delete_all_data">Удалить данные приложения</string>
+    <string name="settings_delete_all_data_sub">Очистить все локальные задачи, проекты и аккаунты</string>
+    <string name="settings_delete_all_confirm_title">Удалить все данные?</string>
+    <string name="settings_delete_all_confirm_body">Все локальные задачи, проекты и кэш CalDAV будут удалены с устройства. Задачи, синхронизированные на вашем сервере CalDAV, останутся в сохранности.</string>
+    <string name="settings_data_cleared_toast">Данные приложения очищены</string>
+    <string name="action_toggle_subtasks">Показать или скрыть подзадачи</string>
 </resources>

@@ -59,8 +59,13 @@
     <string name="task_reminder">Reminder</string>
     <string name="task_reminder_none">Off</string>
     <string name="task_reminder_at_due">At due time</string>
+    <string name="task_reminder_10m">10 min before</string>
     <string name="task_reminder_15m">15 min before</string>
+    <string name="task_reminder_30m">30 min before</string>
+    <string name="task_reminder_45m">45 min before</string>
     <string name="task_reminder_1h">1 hour before</string>
+    <string name="task_reminder_2h">2 hours before</string>
+    <string name="task_reminder_3h">3 hours before</string>
     <string name="task_reminder_1d">1 day before</string>
     <string name="task_pin">Pin task</string>
     <string name="task_subtasks">Subtasks</string>
@@ -93,6 +98,7 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_dark_blue">Dark Blue</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_system">System</string>
     <string name="settings_language_en">English</string>
@@ -177,4 +183,58 @@
     <string name="action_reorder_start">Reorder tasks</string>
     <string name="action_reorder_done">Done reordering</string>
     <string name="task_deleted_toast">Task deleted</string>
+
+    <!-- v5.3.0 categorized settings, desktop parity & inline subtasks -->
+    <string name="settings_cat_accounts">Accounts</string>
+    <string name="settings_cat_accounts_sub">CalDAV sync and background interval</string>
+    <string name="settings_cat_home">Home View</string>
+    <string name="settings_cat_home_sub">View opened when launching the app</string>
+    <string name="settings_cat_general">General</string>
+    <string name="settings_cat_general_sub">Language, date, time, and project sorting</string>
+    <string name="settings_cat_tasks">Task Settings</string>
+    <string name="settings_cat_tasks_sub">Completion, defaults, reminders, and text</string>
+    <string name="settings_cat_sidebar">Sidebar</string>
+    <string name="settings_cat_sidebar_sub">Filters, layout, and task counts</string>
+    <string name="settings_cat_appearance">Appearance</string>
+    <string name="settings_cat_appearance_sub">Theme, accent color, font size, and density</string>
+    <string name="settings_cat_backups">Widget &amp; Backups</string>
+    <string name="settings_cat_backups_sub">Home screen widget and JSON backup</string>
+    <string name="settings_cat_privacy">Privacy</string>
+
+    <string name="settings_sec_reminders">Reminders</string>
+    <string name="settings_sec_datetime">Date &amp; Time</string>
+    <string name="settings_sec_projects">Projects</string>
+    <string name="settings_sec_widget">Home Screen Widget</string>
+    <string name="settings_sec_sync">Synchronization</string>
+    <string name="settings_sec_task_list">Task List</string>
+    <string name="settings_sec_editing">Editing &amp; Formatting</string>
+
+    <string name="settings_clock_format">Clock format</string>
+    <string name="settings_clock_24h">24h</string>
+    <string name="settings_clock_12h">12h</string>
+    <string name="settings_start_week">Start of the week</string>
+    <string name="weekday_mon">Monday</string>
+    <string name="weekday_tue">Tuesday</string>
+    <string name="weekday_wed">Wednesday</string>
+    <string name="weekday_thu">Thursday</string>
+    <string name="weekday_fri">Friday</string>
+    <string name="weekday_sat">Saturday</string>
+    <string name="weekday_sun">Sunday</string>
+    <string name="settings_projects_order">Sort direction</string>
+    <string name="settings_order_asc">A → Z</string>
+    <string name="settings_order_desc">Z → A</string>
+    <string name="settings_complete_behavior">Task completion</string>
+    <string name="settings_complete_instant">Instantly</string>
+    <string name="settings_complete_undo">With Undo</string>
+    <string name="settings_always_show_completed_subtasks">Always show completed subtasks</string>
+    <string name="settings_task_complete_tone">Task complete sound</string>
+    <string name="settings_show_in_sidebar">Visible filters &amp; order</string>
+    <string name="settings_home_filters">Filters</string>
+    <string name="settings_home_projects">Projects</string>
+    <string name="settings_delete_all_data">Delete app data</string>
+    <string name="settings_delete_all_data_sub">Remove all local tasks, projects, and accounts</string>
+    <string name="settings_delete_all_confirm_title">Delete all local data?</string>
+    <string name="settings_delete_all_confirm_body">This removes all local tasks, projects, and CalDAV caches from this device. Tasks synced on your CalDAV server remain intact.</string>
+    <string name="settings_data_cleared_toast">App data cleared</string>
+    <string name="action_toggle_subtasks">Toggle subtasks</string>
 </resources>
