@@ -29,6 +29,7 @@ public class Widgets.TextView : Gtk.TextView {
     public signal void leave ();
 
     public bool event_focus { get; set; default = true; }
+    public bool select_all_on_triple_click { get; set; default = true; }
 
     construct {
         signal_map[realize.connect (() => {
@@ -56,6 +57,38 @@ public class Widgets.TextView : Gtk.TextView {
             update_on_leave ();
             update_placeholder_visibility ();
         })] = gesture;
+
+        var triple_click = new Gtk.GestureClick () {
+            button = Gdk.BUTTON_PRIMARY,
+            propagation_phase = Gtk.PropagationPhase.CAPTURE
+        };
+        add_controller (triple_click);
+        signal_map[triple_click.pressed.connect ((n_press, x, y) => {
+            if (n_press == 3 && !showing_placeholder) {
+                triple_click.set_state (Gtk.EventSequenceState.CLAIMED);
+                grab_focus ();
+                if (select_all_on_triple_click) {
+                    Gtk.TextIter start, end;
+                    buffer.get_bounds (out start, out end);
+                    buffer.select_range (start, end);
+                } else {
+                    int buffer_x, buffer_y;
+                    window_to_buffer_coords (Gtk.TextWindowType.TEXT, (int) x, (int) y, out buffer_x, out buffer_y);
+                    Gtk.TextIter iter;
+                    if (!get_iter_at_location (out iter, buffer_x, buffer_y)) {
+                        int line_top;
+                        get_line_at_y (out iter, buffer_y, out line_top);
+                    }
+                    Gtk.TextIter line_start = iter;
+                    line_start.set_line_offset (0);
+                    Gtk.TextIter line_end = iter;
+                    if (!line_end.ends_line ()) {
+                        line_end.forward_to_line_end ();
+                    }
+                    buffer.select_range (line_start, line_end);
+                }
+            }
+        })] = triple_click;
 
         destroy.connect (() => {
             signal_map.disconnect_all ();

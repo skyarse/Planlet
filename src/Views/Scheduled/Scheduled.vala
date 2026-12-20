@@ -142,7 +142,9 @@ public class Views.Scheduled.Scheduled : Adw.Bin {
             child = content
         };
 
-        scrolled_window = new Widgets.ScrolledWindow (content_clamp);
+        scrolled_window = new Widgets.ScrolledWindow (content_clamp) {
+            scroll_to_focus = false
+        };
 
         var magic_button = new Widgets.MagicButton ();
 

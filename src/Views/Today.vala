@@ -332,6 +332,9 @@ public class Views.Today : Adw.Bin {
             vexpand = true,
             child = content_clamp
         };
+        if (scrolled_window.child is Gtk.Viewport) {
+            ((Gtk.Viewport) scrolled_window.child).scroll_to_focus = false;
+        }
 
         var magic_button = new Widgets.MagicButton ();
 

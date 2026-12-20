@@ -159,7 +159,9 @@ public class Views.List : Adw.Bin {
             child = content_box
         };
 
-        scrolled_window = new Widgets.ScrolledWindow (content_clamp);
+        scrolled_window = new Widgets.ScrolledWindow (content_clamp) {
+            scroll_to_focus = false
+        };
 
         child = scrolled_window;
         update_request ();

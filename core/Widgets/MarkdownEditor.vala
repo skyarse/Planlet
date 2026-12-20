@@ -178,6 +178,37 @@ public class Widgets.MarkdownEditor : Adw.Bin {
         gesture_click.released.connect (on_text_clicked);
         text_view.add_controller (gesture_click);
 
+        var triple_click_gesture = new Gtk.GestureClick () {
+            button = Gdk.BUTTON_PRIMARY,
+            propagation_phase = Gtk.PropagationPhase.CAPTURE
+        };
+        text_view.add_controller (triple_click_gesture);
+        ulong triple_click_handler = triple_click_gesture.pressed.connect ((n_press, x, y) => {
+            if (n_press == 3 && !showing_placeholder) {
+                triple_click_gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+                text_view.grab_focus ();
+                int buffer_x, buffer_y;
+                text_view.window_to_buffer_coords (
+                    Gtk.TextWindowType.TEXT,
+                    (int) x, (int) y,
+                    out buffer_x, out buffer_y
+                );
+                Gtk.TextIter iter;
+                if (!text_view.get_iter_at_location (out iter, buffer_x, buffer_y)) {
+                    int line_top;
+                    text_view.get_line_at_y (out iter, buffer_y, out line_top);
+                }
+                Gtk.TextIter line_start = iter;
+                line_start.set_line_offset (0);
+                Gtk.TextIter line_end = iter;
+                if (!line_end.ends_line ()) {
+                    line_end.forward_to_line_end ();
+                }
+                buffer.select_range (line_start, line_end);
+            }
+        });
+        signal_map[triple_click_handler] = triple_click_gesture;
+
         var motion_controller = new Gtk.EventControllerMotion ();
         motion_controller.motion.connect (on_pointer_motion);
         motion_controller.leave.connect (() => {

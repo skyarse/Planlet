@@ -109,6 +109,7 @@ public class Layouts.ItemRow : Layouts.ItemBase {
     
     private Utils.SignalMap dnd_handlerses = new Utils.SignalMap ();
     private Utils.SignalMap markdown_handlerses = new Utils.SignalMap ();
+    private uint focus_idle_id = 0;
 
     bool _edit = false;
     public bool edit {
@@ -151,13 +152,23 @@ public class Layouts.ItemRow : Layouts.ItemBase {
                     drag_source = null;
                 }
 
-                Idle.add (() => {
-                    if (content_textview != null) {
+                if (focus_idle_id != 0) {
+                    GLib.Source.remove (focus_idle_id);
+                    focus_idle_id = 0;
+                }
+                focus_idle_id = Idle.add (() => {
+                    focus_idle_id = 0;
+                    if (_edit && content_textview != null && content_textview.get_mapped ()) {
                         content_textview.grab_focus ();
+                        scroll_into_view ();
                     }
-                    return Source.REMOVE;
+                    return GLib.Source.REMOVE;
                 });
             } else if (!value) {
+                if (focus_idle_id != 0) {
+                    GLib.Source.remove (focus_idle_id);
+                    focus_idle_id = 0;
+                }
                 remove_css_class ("no-selectable");
                 remove_css_class ("task-editing");
                 itemrow_box.remove_css_class ("card");
@@ -517,12 +528,27 @@ public class Layouts.ItemRow : Layouts.ItemBase {
             child = details_grid
         };
 
+        signals_map[content_entry_revealer.notify["child-revealed"].connect (() => {
+            if (_edit && content_entry_revealer.child_revealed && content_textview != null) {
+                if (!content_textview.has_focus) {
+                    content_textview.grab_focus ();
+                }
+                scroll_into_view ();
+            }
+        })] = content_entry_revealer;
+
         signals_map[detail_revealer.notify["reveal-child"].connect (() => {
             if (detail_revealer.reveal_child) {
                 build_detail_widgets ();
                 #if WITH_LIBSPELLING
                 schedule_spelling_adapter ();
                 #endif
+            }
+        })] = detail_revealer;
+
+        signals_map[detail_revealer.notify["child-revealed"].connect (() => {
+            if (_edit && detail_revealer.child_revealed) {
+                scroll_into_view ();
             }
         })] = detail_revealer;
 
@@ -943,6 +969,56 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         })] = this;
     }
     
+    private void scroll_into_view () {
+        if (!get_mapped ()) {
+            return;
+        }
+
+        Gtk.Widget? ancestor = get_parent ();
+        Gtk.ScrolledWindow? sw = null;
+        while (ancestor != null) {
+            if (ancestor is Gtk.ScrolledWindow) {
+                sw = (Gtk.ScrolledWindow) ancestor;
+                break;
+            }
+            ancestor = ancestor.get_parent ();
+        }
+        if (sw == null) {
+            return;
+        }
+
+        var viewport = sw.child as Gtk.Viewport;
+        var target_child = (viewport != null) ? viewport.child : sw.child;
+        if (target_child == null) {
+            return;
+        }
+
+        Graphene.Rect bounds;
+        if (!compute_bounds (target_child, out bounds)) {
+            return;
+        }
+
+        var vadj = sw.vadjustment;
+        if (bounds.size.height <= 0 || vadj.page_size <= 0) {
+            return;
+        }
+
+        double item_top = bounds.origin.y;
+        double item_bottom = bounds.origin.y + bounds.size.height;
+        double view_top = vadj.value;
+        double view_bottom = vadj.value + vadj.page_size;
+        double margin = 24.0;
+        double max_scroll = double.max (vadj.lower, vadj.upper - vadj.page_size);
+
+        if (item_top < view_top + margin) {
+            vadj.value = double.max (vadj.lower, double.min (item_top - margin, max_scroll));
+        } else if (item_bottom > view_bottom - margin) {
+            double target = item_bottom - vadj.page_size + margin;
+            target = double.min (target, double.max (vadj.lower, item_top - margin));
+            vadj.value = double.max (vadj.lower, double.min (target, max_scroll));
+        }
+    }
+
     private void show_details () {
         if (Services.Settings.get_default ().settings.get_boolean ("open-task-sidebar")) {
             Services.EventBus.get_default ().open_item (item);
@@ -2355,6 +2431,11 @@ public class Layouts.ItemRow : Layouts.ItemBase {
     }
 
     public override void clean_up () {
+        if (focus_idle_id != 0) {
+            GLib.Source.remove (focus_idle_id);
+            focus_idle_id = 0;
+        }
+
         if (complete_timeout != 0) {
             GLib.Source.remove (complete_timeout);
             complete_timeout = 0;
