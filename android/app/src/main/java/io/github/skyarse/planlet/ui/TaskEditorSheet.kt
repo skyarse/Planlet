@@ -200,9 +200,10 @@ fun TaskEditorSheet(
 
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = { title = it.replace('\n', ' ') },
                 label = { Text(stringResource(R.string.task_title_hint)) },
-                singleLine = true,
+                minLines = 1,
+                maxLines = 4,
                 keyboardOptions = kbOptions,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -628,6 +629,7 @@ fun PlanletScreen(
                         val tasks = uiState.visibleTopLevelTasks()
                         val projectsById = remember(uiState.projects) { uiState.projects.associateBy { it.id } }
                         FlatTasksView(
+                            destinationKey = uiState.destination.toString(),
                             tasks = tasks,
                             projectsById = projectsById,
                             settings = settings,
@@ -1051,6 +1053,7 @@ private fun ProjectDrawerRow(
 
 @Composable
 private fun FlatTasksView(
+    destinationKey: String,
     tasks: List<TaskEntity>,
     projectsById: Map<String, ProjectEntity>,
     settings: UserSettings,
@@ -1068,7 +1071,9 @@ private fun FlatTasksView(
         )
         return
     }
+    val listState = remember(destinationKey) { LazyListState() }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
     ) {
@@ -1139,7 +1144,9 @@ private fun ProjectTasksView(
         return
     }
 
+    val listState = remember(project.id) { LazyListState() }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
     ) {
