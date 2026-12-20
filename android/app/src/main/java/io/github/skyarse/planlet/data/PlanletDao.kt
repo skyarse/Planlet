@@ -138,6 +138,30 @@ interface PlanletDao {
         deleteProjectById(projectId)
     }
 
+    @Query("DELETE FROM tasks")
+    suspend fun deleteAllTasks()
+
+    @Query("DELETE FROM sections")
+    suspend fun deleteAllSections()
+
+    @Query("DELETE FROM projects")
+    suspend fun deleteAllProjects()
+
+    @Query("DELETE FROM accounts")
+    suspend fun deleteAllAccounts()
+
+    @Query("DELETE FROM pending_ops")
+    suspend fun deleteAllPendingOps()
+
+    @Transaction
+    suspend fun clearAllData() {
+        deleteAllTasks()
+        deleteAllSections()
+        deleteAllProjects()
+        deleteAllPendingOps()
+        deleteAllAccounts()
+    }
+
     @Transaction
     suspend fun deleteAccountCascade(accountId: String) {
         val projects = getProjectsByAccount(accountId)

@@ -9,7 +9,7 @@ android {
     namespace = "io.github.skyarse.planlet"
     compileSdk = 35
 
-    val appVersion = System.getenv("PLANLET_VERSION")?.takeIf { it.isNotBlank() } ?: "5.2.0"
+    val appVersion = System.getenv("PLANLET_VERSION")?.takeIf { it.isNotBlank() } ?: "5.3.0"
     val verParts = appVersion.split('.').mapNotNull { it.toIntOrNull() }
     val computedVersionCode = if (verParts.size >= 3) {
         verParts[0] * 10000 + verParts[1] * 100 + verParts[2]

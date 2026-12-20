@@ -24,6 +24,19 @@ public class Widgets.ScrolledWindow : Adw.Bin {
     public Gtk.Orientation orientation { get; construct; }
     public int margin { get; set; default = 64; }
 
+    private bool _scroll_to_focus = true;
+    public bool scroll_to_focus {
+        get {
+            return _scroll_to_focus;
+        }
+        set {
+            _scroll_to_focus = value;
+            if (scrolled_window != null && scrolled_window.child is Gtk.Viewport) {
+                ((Gtk.Viewport) scrolled_window.child).scroll_to_focus = value;
+            }
+        }
+    }
+
     private Gtk.ScrolledWindow scrolled_window;
     private Gtk.DropControllerMotion drop_motion_ctrl;
 
@@ -64,6 +77,10 @@ public class Widgets.ScrolledWindow : Adw.Bin {
             propagate_natural_width = true,
             focusable = false
         };
+
+        if (scrolled_window.child is Gtk.Viewport) {
+            ((Gtk.Viewport) scrolled_window.child).scroll_to_focus = _scroll_to_focus;
+        }
 
         drop_motion_ctrl = new Gtk.DropControllerMotion ();
         scrolled_window.add_controller (drop_motion_ctrl);

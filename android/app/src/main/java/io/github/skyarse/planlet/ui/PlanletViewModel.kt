@@ -7,7 +7,7 @@ import io.github.skyarse.planlet.PlanletApp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.AccountEntity
 import io.github.skyarse.planlet.data.AppLanguage
-import io.github.skyarse.planlet.data.HomeView
+import io.github.skyarse.planlet.data.HomeViewKeys
 import io.github.skyarse.planlet.data.LocalIds
 import io.github.skyarse.planlet.data.ProjectEntity
 import io.github.skyarse.planlet.data.SectionEntity
@@ -160,15 +160,22 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     private val prefs = app.preferences
 
     private val _controls = MutableStateFlow(
-        ViewControls(
-            destination = when (prefs.settings.value.homeView) {
-                HomeView.TODAY -> NavDestination.Today
-                HomeView.INBOX -> NavDestination.Inbox
-                HomeView.UPCOMING -> NavDestination.Upcoming
-                HomeView.ALL_TASKS -> NavDestination.AllTasks
-            }
-        )
+        ViewControls(destination = destinationFromHomeKey(prefs.settings.value.homeViewKey))
     )
+
+    private fun destinationFromHomeKey(key: String): NavDestination = when {
+        key == HomeViewKeys.INBOX -> NavDestination.Inbox
+        key == HomeViewKeys.TODAY -> NavDestination.Today
+        key == HomeViewKeys.UPCOMING -> NavDestination.Upcoming
+        key == HomeViewKeys.LABELS -> NavDestination.Labels
+        key == HomeViewKeys.COMPLETED -> NavDestination.Completed
+        key == HomeViewKeys.ALL_TASKS -> NavDestination.AllTasks
+        key.startsWith(HomeViewKeys.PROJECT_PREFIX) -> {
+            val pid = key.removePrefix(HomeViewKeys.PROJECT_PREFIX)
+            if (pid.isNotBlank()) NavDestination.Project(pid) else NavDestination.Today
+        }
+        else -> NavDestination.Today
+    }
 
     val uiState: StateFlow<PlanletUiState> = combine(
         _controls,
@@ -194,7 +201,12 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         val settings = arr[7] as UserSettings
 
         val projects = if (settings.projectsSortAlpha) {
-            rawProjects.sortedWith(compareByDescending<ProjectEntity> { it.isLocal }.thenBy { it.name.lowercase() })
+            val comparator = if (settings.projectsSortAscending) {
+                compareByDescending<ProjectEntity> { it.isLocal }.thenBy { it.name.lowercase() }
+            } else {
+                compareByDescending<ProjectEntity> { it.isLocal }.thenByDescending { it.name.lowercase() }
+            }
+            rawProjects.sortedWith(comparator)
         } else {
             rawProjects
         }
@@ -405,6 +417,24 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun importBackupJson(json: String): Int = repo.importBackupJson(json)
 
+    fun playCompleteSound() {
+        if (prefs.settings.value.taskCompleteTone) {
+            app.soundPlayer.playCompleteSound()
+        }
+    }
+
+    fun clearAllData() {
+        viewModelScope.launch {
+            repo.clearAllLocalData(app.getString(R.string.nav_inbox))
+            _controls.value = _controls.value.copy(
+                destination = NavDestination.Today,
+                selectedLabelFilter = null,
+                isKanbanMode = false,
+                isReorderMode = false
+            )
+        }
+    }
+
     // ---- Settings setters ----
     fun setThemeMode(mode: ThemeMode) = prefs.setThemeMode(mode)
     fun setUseSystemAccent(enabled: Boolean) = prefs.setUseSystemAccent(enabled)
@@ -412,16 +442,23 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     fun setSlimMode(enabled: Boolean) = prefs.setSlimMode(enabled)
     fun setShowDescriptionPreview(enabled: Boolean) = prefs.setShowDescriptionPreview(enabled)
     fun setStrikeCompletedTasks(enabled: Boolean) = prefs.setStrikeCompletedTasks(enabled)
+    fun setAlwaysShowCompletedSubtasks(enabled: Boolean) = prefs.setAlwaysShowCompletedSubtasks(enabled)
+    fun setCompleteWithUndo(enabled: Boolean) = prefs.setCompleteWithUndo(enabled)
+    fun setTaskCompleteTone(enabled: Boolean) = prefs.setTaskCompleteTone(enabled)
     fun setShowTaskCounts(enabled: Boolean) = prefs.setShowTaskCounts(enabled)
     fun setShowOverdueIndicator(enabled: Boolean) = prefs.setShowOverdueIndicator(enabled)
     fun setFiltersListView(enabled: Boolean) = prefs.setFiltersListView(enabled)
+    fun setVisibleFilters(filters: List<String>) = prefs.setVisibleFilters(filters)
     fun setLanguage(language: AppLanguage) = prefs.setLanguage(language)
 
-    fun setHomeView(view: HomeView) = prefs.setHomeView(view)
+    fun setHomeViewKey(key: String) = prefs.setHomeViewKey(key)
+    fun setUse24HourClock(use24h: Boolean) = prefs.setUse24HourClock(use24h)
+    fun setStartOfWeek(isoDay: Int) = prefs.setStartOfWeek(isoDay)
     fun setDatedPagesProjectId(projectId: String) = prefs.setDatedPagesProjectId(projectId)
     fun setDefaultPriority(priority: Int) = prefs.setDefaultPriority(priority)
     fun setNewTasksAtTop(atTop: Boolean) = prefs.setNewTasksAtTop(atTop)
     fun setProjectsSortAlpha(alpha: Boolean) = prefs.setProjectsSortAlpha(alpha)
+    fun setProjectsSortAscending(ascending: Boolean) = prefs.setProjectsSortAscending(ascending)
     fun setSmartDateRecognition(enabled: Boolean) = prefs.setSmartDateRecognition(enabled)
     fun setEnableMarkdown(enabled: Boolean) = prefs.setEnableMarkdown(enabled)
     fun setKeyboardAutoCorrect(enabled: Boolean) = prefs.setKeyboardAutoCorrect(enabled)

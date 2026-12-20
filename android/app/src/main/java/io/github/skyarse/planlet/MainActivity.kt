@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
             val darkTheme = when (uiState.settings.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
+                ThemeMode.DARK, ThemeMode.DARK_BLUE -> true
             }
             LaunchedEffect(darkTheme) {
                 val style = if (darkTheme) {

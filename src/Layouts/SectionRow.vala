@@ -205,12 +205,14 @@ public class Layouts.SectionRow : Gtk.ListBoxRow {
 
         listbox = new Gtk.ListBox () {
             valign = Gtk.Align.START,
+            selection_mode = Gtk.SelectionMode.NONE,
             hexpand = true,
             css_classes = { "listbox-background" }
         };
 
         checked_listbox = new Gtk.ListBox () {
             valign = Gtk.Align.START,
+            selection_mode = Gtk.SelectionMode.NONE,
             hexpand = true,
             css_classes = { "listbox-background" }
         };

@@ -7,6 +7,7 @@ import io.github.skyarse.planlet.data.PlanletDatabase
 import io.github.skyarse.planlet.notifications.ReminderScheduler
 import io.github.skyarse.planlet.sync.SyncRepository
 import io.github.skyarse.planlet.sync.SyncWorker
+import io.github.skyarse.planlet.util.SoundPlayer
 
 class PlanletApp : Application() {
     lateinit var database: PlanletDatabase
@@ -16,6 +17,8 @@ class PlanletApp : Application() {
     lateinit var credentialStore: CredentialStore
         private set
     lateinit var reminderScheduler: ReminderScheduler
+        private set
+    lateinit var soundPlayer: SoundPlayer
         private set
     lateinit var repository: SyncRepository
         private set
@@ -27,6 +30,7 @@ class PlanletApp : Application() {
         credentialStore = CredentialStore(this)
         reminderScheduler = ReminderScheduler(this, preferences)
         reminderScheduler.ensureChannel()
+        soundPlayer = SoundPlayer(this)
         repository = SyncRepository(this, database.dao(), credentialStore, reminderScheduler)
         SyncWorker.schedulePeriodicSync(this, preferences.settings.value.syncIntervalMinutes)
     }
