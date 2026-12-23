@@ -7,9 +7,21 @@ import json
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from xml.sax.saxutils import escape
+
+
+class PropertyTree(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise ET.ParseError("Document types are not supported")
+
+
+def parse_properties(body: str):
+    parser = ET.XMLParser(target=PropertyTree())
+    parser.feed(body)
+    return parser.close()
 
 
 class CalDAVState:
@@ -207,6 +219,8 @@ def make_handler(expected_user: str, expected_pass: str):
             self.send_response(code)
             if headers:
                 for k, v in headers.items():
+                    if "\r" in v or "\n" in v:
+                        raise ValueError("Invalid response header")
                     self.send_header(k, v)
             if content_type:
                 self.send_header("Content-Type", content_type)
@@ -224,7 +238,7 @@ def make_handler(expected_user: str, expected_pass: str):
             with STATE.lock:
                 do_redir = STATE.modes["redirect_307"]
             if do_redir and raw_path.startswith("/dav/"):
-                self._send(307, "", headers={"Location": "/dav2" + raw_path[4:]})
+                self._send(307, "", headers={"Location": "/dav2" + quote(raw_path[4:], safe="/%:@")})
                 return None
             if raw_path.startswith("/dav2/"):
                 return "/dav" + raw_path[5:]
@@ -654,9 +668,8 @@ def make_handler(expected_user: str, expected_pass: str):
                 self._send(404, "Not Found")
                 return
             slug = parts[3]
-            import xml.etree.ElementTree as ET
             try:
-                root = ET.fromstring(body)
+                root = parse_properties(body)
             except ET.ParseError:
                 self._send(400, "Bad XML")
                 return
