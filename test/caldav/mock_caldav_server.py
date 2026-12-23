@@ -7,21 +7,16 @@ import json
 import sys
 import threading
 import time
-import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlparse
 from xml.sax.saxutils import escape
 
-
-class PropertyTree(ET.TreeBuilder):
-    def doctype(self, name, pubid, system):
-        raise ET.ParseError("Document types are not supported")
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 
 def parse_properties(body: str):
-    parser = ET.XMLParser(target=PropertyTree())
-    parser.feed(body)
-    return parser.close()
+    return ET.fromstring(body, forbid_dtd=True)
 
 
 class CalDAVState:
@@ -670,7 +665,7 @@ def make_handler(expected_user: str, expected_pass: str):
             slug = parts[3]
             try:
                 root = parse_properties(body)
-            except ET.ParseError:
+            except (ET.ParseError, DefusedXmlException):
                 self._send(400, "Bad XML")
                 return
             with STATE.lock:

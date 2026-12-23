@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import Mock
 
-from mock_caldav_server import ET, make_handler, parse_properties
+from defusedxml.common import DTDForbidden
+from mock_caldav_server import make_handler, parse_properties
 
 
 class MockSafetyTests(unittest.TestCase):
@@ -10,7 +11,7 @@ class MockSafetyTests(unittest.TestCase):
         self.assertEqual(tree.text, "Планы")
 
     def test_document_types_are_rejected(self):
-        with self.assertRaises(ET.ParseError):
+        with self.assertRaises(DTDForbidden):
             parse_properties("<!DOCTYPE properties><properties/>")
 
     def test_header_values_are_single_line(self):
