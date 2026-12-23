@@ -41,6 +41,7 @@ core/Services/Deck/Core.vala
 core/Services/Deck/DeckClient.vala
 core/Services/EventBus.vala
 core/Services/LogService.vala
+core/Services/MediaFinderService.vala
 core/Services/Settings.vala
 core/Services/Store.vala
 core/Utils/Datetime.vala
@@ -111,6 +112,7 @@ src/Dialogs/Preferences/Pages/Backup.vala
 src/Dialogs/Preferences/Pages/BasePage.vala
 src/Dialogs/Preferences/Pages/General.vala
 src/Dialogs/Preferences/Pages/HomeView.vala
+src/Dialogs/Preferences/Pages/MediaFinder.vala
 src/Dialogs/Preferences/Pages/QuickAdd.vala
 src/Dialogs/Preferences/Pages/Sidebar.vala
 src/Dialogs/Preferences/Pages/TaskSetting.vala
@@ -183,6 +185,7 @@ src/Widgets/ItemChangeHistoryRow.vala
 src/Widgets/ItemDetailCompleted.vala
 src/Widgets/LabelsSummary.vala
 src/Widgets/MagicButton.vala
+src/Widgets/MediaEpisodePanel.vala
 src/Widgets/MultiSelectToolbar.vala
 src/Widgets/PinnedItemsBox.vala
 src/Widgets/ProductivityMiniWidget.vala

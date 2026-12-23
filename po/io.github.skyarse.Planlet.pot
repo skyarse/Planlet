@@ -4045,3 +4045,126 @@ msgstr ""
 msgctxt "shortcut window"
 msgid "Open Previous Project"
 msgstr ""
+
+msgid "Enter a valid HTTP or HTTPS endpoint URL"
+msgstr ""
+
+msgid "Invalid endpoint URL"
+msgstr ""
+
+msgid "Server returned HTTP %u"
+msgstr ""
+
+msgid "Response exceeds maximum supported size"
+msgstr ""
+
+msgid "Cannot access %s (check mount and Flatpak folder access)"
+msgstr ""
+
+msgid "Cannot open %s: %s"
+msgstr ""
+
+msgid "Path not found: %s"
+msgstr ""
+
+msgid "Invalid local media path configuration"
+msgstr ""
+
+msgid "Watch"
+msgstr ""
+
+msgid "Open folder"
+msgstr ""
+
+msgid "Watch %s"
+msgstr ""
+
+msgid "Open folder: %s"
+msgstr ""
+
+msgid "Show %d more"
+msgstr ""
+
+msgid "Media Finder"
+msgstr ""
+
+msgid "Connect Planlet to an external JSON media index to launch episodes and open local folders directly from tasks."
+msgstr ""
+
+msgid "Enable Media Finder"
+msgstr ""
+
+msgid "Show Play and Open Folder buttons on matched tasks"
+msgstr ""
+
+msgid "Target Project"
+msgstr ""
+
+msgid "Limit media buttons to a specific list or show them everywhere"
+msgstr ""
+
+msgid "JSON Endpoint URL"
+msgstr ""
+
+msgid "API Key (Optional)"
+msgstr ""
+
+msgid "Connection"
+msgstr ""
+
+msgid "HTTP or HTTPS endpoint returning a planletByUid JSON map. Leave API key empty for local LAN endpoints."
+msgstr ""
+
+msgid "Local Media Folder"
+msgstr ""
+
+msgid "Choose folder"
+msgstr ""
+
+msgid "Local folder mapped to downloads paths from the endpoint. In Flatpak, grant read-only access with flatpak override --user --filesystem=/path:ro io.github.skyarse.Planlet."
+msgstr ""
+
+msgid "Local folder mapped to downloads paths returned by the endpoint."
+msgstr ""
+
+msgid "Local Files"
+msgstr ""
+
+msgid "Refresh media index"
+msgstr ""
+
+msgid "Index Status"
+msgstr ""
+
+msgid "Select Local Media Folder"
+msgstr ""
+
+msgid "Media index updated (%d matched tasks)"
+msgstr ""
+
+msgid "Refreshing media index…"
+msgstr ""
+
+msgid "Enter endpoint URL and local media folder"
+msgstr ""
+
+msgid "Matched tasks: %d"
+msgstr ""
+
+msgid "Not loaded yet"
+msgstr ""
+
+msgid "Open local episodes and folders directly from tasks"
+msgstr ""
+
+msgid "Watch %s — %s"
+msgstr ""
+
+msgid "Watch next file"
+msgstr ""
+
+msgid "Open media folder"
+msgstr ""
+
+msgid "Empty response from media endpoint"
+msgstr ""

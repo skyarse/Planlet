@@ -424,5 +424,29 @@
             <summary>Default project for dated pages</summary>
             <description>Project ID where tasks created in Today, Tomorrow, and Scheduled views are saved by default. Empty falls back to Inbox.</description>
         </key>
+
+        <key name="media-finder-enabled" type="b">
+            <default>false</default>
+            <summary>Enable media finder integration</summary>
+            <description>Fetch episode and folder mappings from an external JSON endpoint to open local media directly from tasks.</description>
+        </key>
+
+        <key name="media-finder-url" type="s">
+            <default>""</default>
+            <summary>Media finder JSON endpoint URL</summary>
+            <description>HTTP or HTTPS endpoint returning planletByUid media file mappings.</description>
+        </key>
+
+        <key name="media-finder-root-path" type="s">
+            <default>""</default>
+            <summary>Local media root folder</summary>
+            <description>Local filesystem folder corresponding to the downloads paths returned by the media finder endpoint.</description>
+        </key>
+
+        <key name="media-finder-project-id" type="s">
+            <default>""</default>
+            <summary>Media finder target project ID</summary>
+            <description>Project ID where media playback and folder buttons are displayed. Empty applies to all projects.</description>
+        </key>
     </schema>
 </schemalist>

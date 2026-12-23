@@ -612,6 +612,7 @@ public class MainWindow : Adw.ApplicationWindow {
         Services.Notification.get_default ();
         Services.TimeMonitor.get_default ().init_timeout ();
         Services.BackupManager.get_default ().init_auto_backup ();
+        Services.MediaFinderService.get_default ().refresh_async.begin (false);
 
         go_homepage ();
 

@@ -47,6 +47,9 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
     private Gtk.Label reminder_count;
     private Gtk.Label subtaks_label;
     private Gtk.Revealer subtaks_revealer;
+    private Gtk.Box media_actions_box;
+    private Gtk.Button media_play_button;
+    private Gtk.Button media_folder_button;
     private Gtk.Revealer footer_revealer;
 
     public Gtk.Box handle_grid;
@@ -292,6 +295,32 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
             child = deadline_box
         };
 
+        media_play_button = new Gtk.Button () {
+            child = new Gtk.Image.from_icon_name ("media-playback-start-symbolic") {
+                pixel_size = 13
+            },
+            valign = Gtk.Align.CENTER,
+            css_classes = { "flat", "media-inline-btn", "media-inline-play" },
+            visible = false
+        };
+
+        media_folder_button = new Gtk.Button () {
+            child = new Gtk.Image.from_icon_name ("folder-open-symbolic") {
+                pixel_size = 13
+            },
+            valign = Gtk.Align.CENTER,
+            css_classes = { "flat", "media-inline-btn" },
+            visible = false
+        };
+
+        media_actions_box = new Gtk.Box (HORIZONTAL, 2) {
+            valign = Gtk.Align.CENTER,
+            margin_end = 6,
+            visible = false
+        };
+        media_actions_box.append (media_play_button);
+        media_actions_box.append (media_folder_button);
+
         footer_box = new Gtk.Box (HORIZONTAL, 0) {
             hexpand = true,
             margin_start = 30,
@@ -303,6 +332,7 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
         footer_box.append (labels_summary);
         footer_box.append (reminder_revealer);
         footer_box.append (subtaks_revealer);
+        footer_box.append (media_actions_box);
         footer_box.append (deadline_revealer);
 
         footer_revealer = new Gtk.Revealer () {
@@ -416,11 +446,42 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
                 select_checkbutton.active = !select_checkbutton.active;
                 selected_toggled (select_checkbutton.active);
             } else {
+                var target = card_widget.pick (x, y, Gtk.PickFlags.DEFAULT);
+                if (target != null && (target == media_actions_box || target.is_ancestor (media_actions_box))) {
+                    return;
+                }
                 if (!on_drag) {
                     open_detail ();
                 }
             }
         })] = detail_gesture_click;
+
+        signals_map[media_play_button.clicked.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_playable) {
+                Services.MediaFinderService.get_default ().open_file_async.begin (
+                    get_root () as Gtk.Window,
+                    match.next_file.path
+                );
+            }
+        })] = media_play_button;
+
+        signals_map[media_folder_button.clicked.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_folder) {
+                string? highlight = match.has_playable ? match.next_file.path : null;
+                Services.MediaFinderService.get_default ().open_folder_async.begin (
+                    get_root () as Gtk.Window,
+                    match.disk_folder_path,
+                    highlight
+                );
+            }
+        })] = media_folder_button;
+
+        var media_finder = Services.MediaFinderService.get_default ();
+        signals_map[media_finder.updated.connect (() => {
+            update_media_actions ();
+        })] = media_finder;
 
         var menu_handle_gesture = new Gtk.GestureClick ();
         menu_handle_gesture.set_button (3);
@@ -678,8 +739,35 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
         reminder_count.label = item.reminders.size.to_string ();
         reminder_revealer.reveal_child = item.reminders.size > 0;
         update_subtasks ();
+        update_media_actions ();
+    }
+
+    private void update_media_actions () {
+        var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+        if (match == null) {
+            media_actions_box.visible = false;
+            media_play_button.visible = false;
+            media_folder_button.visible = false;
+        } else {
+            media_play_button.visible = match.has_playable;
+            if (match.has_playable) {
+                string ep = match.next_file.episode.strip ();
+                media_play_button.tooltip_text = ep != ""
+                    ? _("Watch %s — %s").printf (ep, match.next_file.name)
+                    : _("Watch %s").printf (match.next_file.name);
+            }
+
+            media_folder_button.visible = match.has_folder;
+            if (match.has_folder) {
+                media_folder_button.tooltip_text = _("Open folder: %s").printf (match.folder_display_name ());
+            }
+
+            media_actions_box.visible = media_play_button.visible || media_folder_button.visible;
+        }
+
         footer_revealer.reveal_child = due_box_revealer.reveal_child || labels_summary.reveal_child ||
-                                       reminder_revealer.reveal_child || subtaks_revealer.reveal_child || deadline_revealer.reveal_child;
+                                       reminder_revealer.reveal_child || subtaks_revealer.reveal_child ||
+                                       media_actions_box.visible || deadline_revealer.reveal_child;
     }
 
     private void verify_item_type () {

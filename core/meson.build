@@ -16,6 +16,7 @@ core_files = files(
     'Services/EventBus.vala',
     'Services/Database.vala',
     'Services/LogService.vala',
+    'Services/MediaFinderService.vala',
     'Services/Store.vala',
     'Services/BackupExporter.vala',
     'Services/ColorSchemeSettings.vala',

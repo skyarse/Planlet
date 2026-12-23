@@ -38,6 +38,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
     private Widgets.DeadlineButton deadline_button;
     private Widgets.SubItems subitems;
     private Widgets.Attachments attachments;
+    private Widgets.MediaEpisodePanel media_episode_panel;
 
     private uint destroy_editor_timeout_id = 0;
     private Widgets.ContextMenu.MenuSwitch use_note_item;
@@ -215,6 +216,8 @@ public class Layouts.ItemSidebarView : Adw.Bin {
             open_description_dialog ();
         });
 
+        media_episode_panel = new Widgets.MediaEpisodePanel (true);
+
         subitems = new Widgets.SubItems.for_board () {
             margin_top = 12
         };
@@ -234,6 +237,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
         content.append (content_group);
         content.append (properties_group);
         content.append (description_group);
+        content.append (media_episode_panel);
         content.append (subitems);
         content.append (attachments);
 
@@ -354,6 +358,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
         subitems.present_item (item);
         subitems.reveal_child = item.project != null && !item.project.is_deck;
 
+        media_episode_panel.present_item (item);
         attachments.present_item (item);
         spinner_revealer.reveal_child = false;
 
@@ -413,6 +418,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
 
         signals_map.clear ();
         subitems.clean_up ();
+        media_episode_panel.clean_up ();
         attachments.clean_up ();
         destroy_markdown_signals ();
         destroy_markdown_editor ();
@@ -494,6 +500,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
         if (item.completed) {
             deadline_button.remove_error_style ();
         }
+        media_episode_panel.refresh_ui ();
     }
 
     public void update_due (Objects.DueDate duedate) {
