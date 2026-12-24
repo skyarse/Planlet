@@ -116,6 +116,7 @@ chrono_dep = dependency('chrono', fallback: ['chrono', 'libchrono_dep'])
 core_deps = [
   chrono_dep,
   gio_dep,
+  gio_unix_dep,
   glib_dep,
   gee_dep,
   gtk_dep,

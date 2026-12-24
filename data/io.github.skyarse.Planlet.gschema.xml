@@ -448,5 +448,17 @@
             <summary>Media finder target project ID</summary>
             <description>Project ID where media playback and folder buttons are displayed. Empty applies to all projects.</description>
         </key>
+
+        <key name="media-finder-sortbox-enabled" type="b">
+            <default>false</default>
+            <summary>Enable Sortbox integration</summary>
+            <description>Query a running Sortbox daemon over its local IPC socket to open and reveal files downloaded from task links.</description>
+        </key>
+
+        <key name="media-finder-local-folders" type="as">
+            <default>[]</default>
+            <summary>Extra local media folders</summary>
+            <description>Optional local folders scanned by task title when no remote index or Sortbox match exists.</description>
+        </key>
     </schema>
 </schemalist>

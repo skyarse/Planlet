@@ -209,11 +209,127 @@ namespace Planify.Tests.MediaFinder {
         );
     }
 
+    void test_sortbox_ipc_framing_and_parsing () {
+        try {
+            string payload = """{"action":"list_downloads","page":"https://stream.example.org/tip/tv/42-demo.html"}""";
+            var frame = Services.MediaFinderService.encode_ipc_frame (payload);
+            unowned uint8[] raw = frame.get_data ();
+            assert_true (raw.length == 4 + payload.length);
+            uint32 decoded_len = Services.MediaFinderService.decode_ipc_length (raw[0:4]);
+            assert_true (decoded_len == (uint32) payload.length);
+
+            string sortbox_resp = """
+            {
+                "ok": true,
+                "files": [
+                    {
+                        "id": 15,
+                        "name": "Demo Title — 25 серия.mp4",
+                        "folder": "Видео",
+                        "page": "https://stream.example.org/tip/tv/42-demo.html",
+                        "available": true
+                    },
+                    {
+                        "id": 16,
+                        "name": "Gone File.mp4",
+                        "folder": "Видео",
+                        "page": "https://stream.example.org/tip/tv/42-demo.html",
+                        "available": false
+                    }
+                ]
+            }
+            """;
+
+            var match = Services.MediaFinderService.parse_sortbox_list_response (
+                "uid-sb",
+                "Demo Title - 25 серия",
+                "https://stream.example.org/tip/tv/42-demo.html",
+                sortbox_resp
+            );
+            assert_nonnull (match);
+            assert_true (match.is_sortbox);
+            assert_true (match.has_playable);
+            assert_true (match.has_folder);
+            assert_true (match.unwatched_files.size == 1);
+            assert_true (match.next_file.sortbox_id == 15);
+            assert_cmpstr (match.next_file.episode, CompareOperator.EQ, "25 серия");
+            assert_cmpstr (match.folder_display_name (), CompareOperator.EQ, "Видео");
+
+            var failed = Services.MediaFinderService.parse_sortbox_list_response (
+                "uid-fail",
+                "Demo",
+                "https://stream.example.org/tip/tv/42-demo.html",
+                """{"ok":false,"message":"disabled"}"""
+            );
+            assert_null (failed);
+        } catch (Error e) {
+            assert_not_reached ();
+        }
+    }
+
+    void test_local_folder_matching_and_truncation () {
+        var files = new Gee.ArrayList<Services.LocalMediaFile> ();
+
+        var f1 = new Services.LocalMediaFile ();
+        f1.full_path = "/mnt/hdd/anime2/Безжалостная леди Ния Листон Единственная в своём роде история в (1).mp4";
+        f1.folder_path = "/mnt/hdd/anime2";
+        f1.name = "Безжалостная леди Ния Листон Единственная в своём роде история в (1).mp4";
+        f1.norm_base = Services.MediaFinderService.normalize_match_text (
+            Services.MediaFinderService.strip_filename_noise (f1.name)
+        );
+        f1.size = 150000000;
+        f1.mtime = 1000;
+        files.add (f1);
+
+        var f2 = new Services.LocalMediaFile ();
+        f2.full_path = "/mnt/hdd/anime2/Безжалостная леди Ния Листон Единственная в своём роде история в (2).mp4";
+        f2.folder_path = "/mnt/hdd/anime2";
+        f2.name = "Безжалостная леди Ния Листон Единственная в своём роде история в (2).mp4";
+        f2.norm_base = Services.MediaFinderService.normalize_match_text (
+            Services.MediaFinderService.strip_filename_noise (f2.name)
+        );
+        f2.size = 160000000;
+        f2.mtime = 2000;
+        files.add (f2);
+
+        var f_noise = new Services.LocalMediaFile ();
+        f_noise.full_path = "/mnt/hdd/anime2/_720_1478669876.mp4";
+        f_noise.folder_path = "/mnt/hdd/anime2";
+        f_noise.name = "_720_1478669876.mp4";
+        f_noise.norm_base = Services.MediaFinderService.normalize_match_text (
+            Services.MediaFinderService.strip_filename_noise (f_noise.name)
+        );
+        f_noise.mtime = 3000;
+        files.add (f_noise);
+
+        var match = Services.MediaFinderService.match_task_to_local_files (
+            "uid-local",
+            "Безжалостная леди Ния Листон: Единственная в своём роде история воительницы-богоубийцы - (2 - 12) серии",
+            "https://stream.example.org/tip/tv/4030-nia-liston.html",
+            files
+        );
+        assert_nonnull (match);
+        assert_true (match.is_absolute_folder);
+        assert_true (match.unwatched_files.size == 2);
+        // Newest file comes first
+        assert_cmpstr (match.next_file.path, CompareOperator.EQ, f2.full_path);
+
+        var no_match = Services.MediaFinderService.match_task_to_local_files (
+            "uid-none",
+            "Completely Unrelated Show - 1 серия",
+            "https://stream.example.org/tip/tv/9999-unrelated.html",
+            files
+        );
+        assert_null (no_match);
+    }
+
     public void register_tests () {
         Test.add_func ("/core/media_finder/endpoint_url_validation", test_endpoint_url_validation);
         Test.add_func ("/core/media_finder/resolve_local_path", test_resolve_local_path_mapping_and_safety);
         Test.add_func ("/core/media_finder/parse_index_json", test_parse_index_json);
         Test.add_func ("/core/media_finder/parse_invalid_json", test_parse_invalid_json_throws);
         Test.add_func ("/core/media_finder/extract_http_url_and_host", test_extract_http_url_and_host);
+        Test.add_func ("/core/media_finder/sortbox_ipc_and_parsing", test_sortbox_ipc_framing_and_parsing);
+        Test.add_func ("/core/media_finder/local_folder_matching", test_local_folder_matching_and_truncation);
     }
 }

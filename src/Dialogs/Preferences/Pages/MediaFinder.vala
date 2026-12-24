@@ -20,13 +20,17 @@
 public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.BasePage {
     private Adw.SwitchRow enabled_row;
     private Adw.ComboRow project_row;
+    private Adw.SwitchRow sortbox_row;
+    private Adw.PreferencesGroup sortbox_group;
+    private Adw.PreferencesGroup local_folders_group;
+    private Adw.EntryRow add_local_folder_entry;
+    private Gee.ArrayList<Adw.ActionRow> local_folder_rows = new Gee.ArrayList<Adw.ActionRow> ();
     private Adw.EntryRow url_entry;
     private Adw.PasswordEntryRow api_key_entry;
     private Adw.EntryRow root_path_entry;
     private Adw.ActionRow status_row;
     private Gtk.Button refresh_button;
     private Adw.PreferencesGroup connection_group;
-    private Adw.PreferencesGroup files_group;
     private Adw.PreferencesGroup status_group;
 
     private Gee.ArrayList<string> project_ids = new Gee.ArrayList<string> ();
@@ -47,9 +51,10 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
     construct {
         var gsettings = Services.Settings.get_default ().settings;
         var finder = Services.MediaFinderService.get_default ();
+        bool in_flatpak = GLib.FileUtils.test ("/.flatpak-info", GLib.FileTest.EXISTS);
 
         var description_label = new Gtk.Label (
-            _("Connect Planlet to an external JSON media index to launch episodes and open local folders directly from tasks.")
+            _("Open local episodes, Sortbox downloads, or online links directly from tasks. Each source works independently.")
         ) {
             wrap = true,
             xalign = 0,
@@ -59,7 +64,7 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
         // General group
         enabled_row = new Adw.SwitchRow () {
             title = _("Enable Media Finder"),
-            subtitle = _("Show Play and Open Folder buttons on matched tasks"),
+            subtitle = _("Show Play, Open Folder, and Browser buttons on matched tasks"),
             active = gsettings.get_boolean ("media-finder-enabled")
         };
 
@@ -94,9 +99,52 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
         general_group.add (enabled_row);
         general_group.add (project_row);
 
-        // Connection group
+        // Sortbox group (works standalone without any server or n8n)
+        sortbox_row = new Adw.SwitchRow () {
+            title = _("Use Sortbox (Disassembly Downloads)"),
+            subtitle = _("Locate and open files downloaded from task links, even after Sortbox renames or moves them"),
+            active = gsettings.get_boolean ("media-finder-sortbox-enabled")
+        };
+
+        string sortbox_desc = in_flatpak
+            ? _("Connects to Sortbox locally without needing a server. In Flatpak, allow socket access with flatpak override --user --filesystem=xdg-data/downloads-triage io.github.skyarse.Planlet.")
+            : _("Connects to a running Sortbox daemon locally without needing an external server.");
+
+        sortbox_group = new Adw.PreferencesGroup () {
+            title = _("Sortbox Integration"),
+            description = sortbox_desc
+        };
+        sortbox_group.add (sortbox_row);
+
+        // Extra local folders group (optional local title matching fallback)
+        add_local_folder_entry = new Adw.EntryRow () {
+            title = _("Add Local Folder Path")
+        };
+
+        var pick_extra_folder_button = new Gtk.Button.from_icon_name ("folder-open-symbolic") {
+            valign = Gtk.Align.CENTER,
+            tooltip_text = _("Choose folder"),
+            css_classes = { "flat" }
+        };
+
+        var confirm_extra_folder_button = new Gtk.Button.from_icon_name ("plus-large-symbolic") {
+            valign = Gtk.Align.CENTER,
+            tooltip_text = _("Add folder"),
+            css_classes = { "flat" }
+        };
+        add_local_folder_entry.add_suffix (pick_extra_folder_button);
+        add_local_folder_entry.add_suffix (confirm_extra_folder_button);
+
+        local_folders_group = new Adw.PreferencesGroup () {
+            title = _("Local Media Folders (Optional)"),
+            description = _("Folders scanned by task title when a file is not found in the remote index or Sortbox.")
+        };
+        local_folders_group.add (add_local_folder_entry);
+        rebuild_local_folder_rows ();
+
+        // External JSON endpoint group (optional)
         url_entry = new Adw.EntryRow () {
-            title = _("JSON Endpoint URL"),
+            title = _("JSON Endpoint URL (Optional)"),
             text = gsettings.get_string ("media-finder-url")
         };
 
@@ -105,16 +153,8 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
             text = finder.get_api_key ()
         };
 
-        connection_group = new Adw.PreferencesGroup () {
-            title = _("Connection"),
-            description = _("HTTP or HTTPS endpoint returning a planletByUid JSON map. Leave API key empty for local LAN endpoints.")
-        };
-        connection_group.add (url_entry);
-        connection_group.add (api_key_entry);
-
-        // Local files group
         root_path_entry = new Adw.EntryRow () {
-            title = _("Local Media Folder"),
+            title = _("Remote Index Local Root Folder"),
             text = gsettings.get_string ("media-finder-root-path")
         };
 
@@ -125,16 +165,17 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
         };
         root_path_entry.add_suffix (pick_folder_button);
 
-        bool in_flatpak = GLib.FileUtils.test ("/.flatpak-info", GLib.FileTest.EXISTS);
-        string files_desc = in_flatpak
-            ? _("Local folder mapped to downloads paths from the endpoint. In Flatpak, grant read-only access with flatpak override --user --filesystem=/path:ro io.github.skyarse.Planlet.")
-            : _("Local folder mapped to downloads paths returned by the endpoint.");
+        string connection_desc = in_flatpak
+            ? _("Optional HTTP/HTTPS endpoint returning a planletByUid JSON map. Leave blank to use Sortbox or local folders only. In Flatpak, grant folder access with flatpak override --user --filesystem=/path:ro io.github.skyarse.Planlet.")
+            : _("Optional HTTP/HTTPS endpoint returning a planletByUid JSON map. Leave blank to use Sortbox or local folders only.");
 
-        files_group = new Adw.PreferencesGroup () {
-            title = _("Local Files"),
-            description = files_desc
+        connection_group = new Adw.PreferencesGroup () {
+            title = _("External JSON Index (Optional)"),
+            description = connection_desc
         };
-        files_group.add (root_path_entry);
+        connection_group.add (url_entry);
+        connection_group.add (api_key_entry);
+        connection_group.add (root_path_entry);
 
         // Status group
         refresh_button = new Gtk.Button.from_icon_name ("update-symbolic") {
@@ -163,8 +204,9 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
         };
         content_box.append (description_label);
         content_box.append (general_group);
+        content_box.append (sortbox_group);
+        content_box.append (local_folders_group);
         content_box.append (connection_group);
-        content_box.append (files_group);
         content_box.append (status_group);
 
         var scrolled_window = new Gtk.ScrolledWindow () {
@@ -207,9 +249,46 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
             uint idx = project_row.selected;
             if (idx < project_ids.size) {
                 gsettings.set_string ("media-finder-project-id", project_ids[(int) idx]);
-                finder.updated ();
+                finder.refresh_async.begin (true);
             }
         })] = project_row;
+
+        signal_map[sortbox_row.notify["active"].connect (() => {
+            if (initializing) {
+                return;
+            }
+            gsettings.set_boolean ("media-finder-sortbox-enabled", sortbox_row.active);
+            finder.refresh_async.begin (true);
+            update_status_row ();
+        })] = sortbox_row;
+
+        signal_map[confirm_extra_folder_button.clicked.connect (() => {
+            add_local_folder_from_entry ();
+        })] = confirm_extra_folder_button;
+
+        signal_map[add_local_folder_entry.entry_activated.connect (() => {
+            add_local_folder_from_entry ();
+        })] = add_local_folder_entry;
+
+        signal_map[pick_extra_folder_button.clicked.connect (() => {
+            var dialog = new Gtk.FileDialog () {
+                title = _("Select Local Media Folder"),
+                modal = true
+            };
+            dialog.select_folder.begin (Planify._instance.main_window, null, (obj, res) => {
+                try {
+                    var folder = dialog.select_folder.end (res);
+                    string? path = folder.get_path ();
+                    if (!cleaned_up && path != null && path != "") {
+                        finder.add_local_folder (path);
+                        rebuild_local_folder_rows ();
+                        finder.refresh_async.begin (true);
+                    }
+                } catch (Error e) {
+                    debug ("Folder selection cancelled: %s\n", e.message);
+                }
+            });
+        })] = pick_extra_folder_button;
 
         signal_map[url_entry.changed.connect (() => {
             if (initializing) {
@@ -284,11 +363,56 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
         base.clean_up ();
     }
 
+    private void add_local_folder_from_entry () {
+        string path = add_local_folder_entry.text.strip ();
+        if (path == "" || !path.has_prefix ("/")) {
+            popup_toast (_("Enter an absolute folder path starting with /"));
+            return;
+        }
+        var finder = Services.MediaFinderService.get_default ();
+        finder.add_local_folder (path);
+        add_local_folder_entry.text = "";
+        rebuild_local_folder_rows ();
+        finder.refresh_async.begin (true);
+    }
+
+    private void rebuild_local_folder_rows () {
+        foreach (var row in local_folder_rows) {
+            local_folders_group.remove (row);
+        }
+        local_folder_rows.clear ();
+
+        var finder = Services.MediaFinderService.get_default ();
+        foreach (string folder_path in finder.get_local_folders ()) {
+            var row = new Adw.ActionRow () {
+                title = GLib.Path.get_basename (folder_path),
+                subtitle = folder_path
+            };
+            row.add_prefix (new Gtk.Image.from_icon_name ("folder-symbolic"));
+
+            var remove_btn = new Gtk.Button.from_icon_name ("user-trash-symbolic") {
+                valign = Gtk.Align.CENTER,
+                tooltip_text = _("Remove folder"),
+                css_classes = { "flat" }
+            };
+            string captured_path = folder_path;
+            remove_btn.clicked.connect (() => {
+                finder.remove_local_folder (captured_path);
+                rebuild_local_folder_rows ();
+                finder.refresh_async.begin (true);
+            });
+            row.add_suffix (remove_btn);
+            local_folders_group.add (row);
+            local_folder_rows.add (row);
+        }
+    }
+
     private void update_sensitivity () {
         bool active = enabled_row.active;
         project_row.sensitive = active;
+        sortbox_group.sensitive = active;
+        local_folders_group.sensitive = active;
         connection_group.sensitive = active;
-        files_group.sensitive = active;
         status_group.sensitive = active;
     }
 
@@ -317,14 +441,33 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
             status_row.subtitle = finder.last_error;
             return;
         }
-        if (finder.get_endpoint_url () == "" || finder.get_root_path () == "") {
-            status_row.subtitle = _("Enter endpoint URL and local media folder");
-            return;
+
+        var parts = new Gee.ArrayList<string> ();
+        if (finder.get_endpoint_url () != "") {
+            parts.add (_("Index: %d").printf (finder.remote_matched_count));
         }
-        if (finder.last_updated_iso != "") {
-            status_row.subtitle = _("Matched tasks: %d").printf (finder.matched_count);
+        if (finder.is_sortbox_enabled ()) {
+            if (finder.sortbox_connected) {
+                parts.add (_("Sortbox: %d").printf (finder.sortbox_matched_count));
+            } else {
+                parts.add (_("Sortbox: not detected"));
+            }
+        }
+        if (finder.get_local_folders ().length > 0) {
+            parts.add (_("Local: %d").printf (finder.local_matched_count));
+        }
+
+        if (parts.size == 0) {
+            status_row.subtitle = _("Browser links only (enable Sortbox, local folders, or JSON index)");
         } else {
-            status_row.subtitle = _("Not loaded yet");
+            var sb = new StringBuilder ();
+            for (int i = 0; i < parts.size; i++) {
+                if (i > 0) {
+                    sb.append (" · ");
+                }
+                sb.append (parts[i]);
+            }
+            status_row.subtitle = sb.str;
         }
     }
 }

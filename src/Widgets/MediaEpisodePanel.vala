@@ -150,9 +150,9 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
         play_next_button.clicked.connect (() => {
             if (current_match != null && current_match.has_playable) {
                 var parent_win = get_root () as Gtk.Window;
-                Services.MediaFinderService.get_default ().open_file_async.begin (
+                Services.MediaFinderService.get_default ().open_match_file_async.begin (
                     parent_win,
-                    current_match.next_file.path
+                    current_match.next_file
                 );
             }
         });
@@ -160,11 +160,9 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
         open_folder_button.clicked.connect (() => {
             if (current_match != null && current_match.has_folder) {
                 var parent_win = get_root () as Gtk.Window;
-                string? highlight = current_match.has_playable ? current_match.next_file.path : null;
-                Services.MediaFinderService.get_default ().open_folder_async.begin (
+                Services.MediaFinderService.get_default ().open_match_folder_async.begin (
                     parent_win,
-                    current_match.disk_folder_path,
-                    highlight
+                    current_match
                 );
             }
         });
@@ -338,7 +336,7 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
             row_box.append (size_label);
         }
 
-        string rel_path = file_entry.path;
+        var target_entry = file_entry;
         var btn = new Gtk.Button () {
             child = row_box,
             tooltip_text = file_entry.name,
@@ -346,7 +344,7 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
         };
         btn.clicked.connect (() => {
             var parent_win = get_root () as Gtk.Window;
-            Services.MediaFinderService.get_default ().open_file_async.begin (parent_win, rel_path);
+            Services.MediaFinderService.get_default ().open_match_file_async.begin (parent_win, target_entry);
         });
 
         return btn;
