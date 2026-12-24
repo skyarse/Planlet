@@ -4168,3 +4168,15 @@ msgstr ""
 
 msgid "Empty response from media endpoint"
 msgstr ""
+
+msgid "Open in browser"
+msgstr ""
+
+msgid "Open in browser (%s)"
+msgstr ""
+
+msgid "Watch online"
+msgstr ""
+
+msgid "Online"
+msgstr ""

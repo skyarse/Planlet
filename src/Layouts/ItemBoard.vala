@@ -50,6 +50,7 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
     private Gtk.Box media_actions_box;
     private Gtk.Button media_play_button;
     private Gtk.Button media_folder_button;
+    private Gtk.Button media_link_button;
     private Gtk.Revealer footer_revealer;
 
     public Gtk.Box handle_grid;
@@ -313,6 +314,15 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
             visible = false
         };
 
+        media_link_button = new Gtk.Button () {
+            child = new Gtk.Image.from_icon_name ("external-link-symbolic") {
+                pixel_size = 13
+            },
+            valign = Gtk.Align.CENTER,
+            css_classes = { "flat", "media-inline-btn", "media-inline-link" },
+            visible = false
+        };
+
         media_actions_box = new Gtk.Box (HORIZONTAL, 2) {
             valign = Gtk.Align.CENTER,
             margin_end = 6,
@@ -320,6 +330,7 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
         };
         media_actions_box.append (media_play_button);
         media_actions_box.append (media_folder_button);
+        media_actions_box.append (media_link_button);
 
         footer_box = new Gtk.Box (HORIZONTAL, 0) {
             hexpand = true,
@@ -477,6 +488,16 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
                 );
             }
         })] = media_folder_button;
+
+        signals_map[media_link_button.clicked.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_link) {
+                Services.MediaFinderService.get_default ().open_link_async.begin (
+                    get_root () as Gtk.Window,
+                    match.link
+                );
+            }
+        })] = media_link_button;
 
         var media_finder = Services.MediaFinderService.get_default ();
         signals_map[media_finder.updated.connect (() => {
@@ -748,7 +769,9 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
             media_actions_box.visible = false;
             media_play_button.visible = false;
             media_folder_button.visible = false;
+            media_link_button.visible = false;
         } else {
+            bool has_local = match.has_playable || match.has_folder;
             media_play_button.visible = match.has_playable;
             if (match.has_playable) {
                 string ep = match.next_file.episode.strip ();
@@ -762,7 +785,15 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
                 media_folder_button.tooltip_text = _("Open folder: %s").printf (match.folder_display_name ());
             }
 
-            media_actions_box.visible = media_play_button.visible || media_folder_button.visible;
+            media_link_button.visible = !has_local && match.has_link;
+            if (media_link_button.visible) {
+                string host = Services.MediaFinderService.url_host_display (match.link);
+                media_link_button.tooltip_text = host != ""
+                    ? _("Open in browser (%s)").printf (host)
+                    : _("Open in browser");
+            }
+
+            media_actions_box.visible = media_play_button.visible || media_folder_button.visible || media_link_button.visible;
         }
 
         footer_revealer.reveal_child = due_box_revealer.reveal_child || labels_summary.reveal_child ||

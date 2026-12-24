@@ -27,11 +27,14 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
     private bool show_all_episodes = false;
     private Utils.SignalMap signals_map = new Utils.SignalMap ();
 
+    private Gtk.Image header_icon;
     private Gtk.Label folder_label;
     private Gtk.Label count_label;
     private Gtk.Button play_next_button;
     private Gtk.Label play_next_label;
     private Gtk.Button open_folder_button;
+    private Gtk.Button open_link_button;
+    private Gtk.Button open_link_pill_button;
     private Gtk.Box episodes_box;
     private Gtk.Button show_more_button;
 
@@ -44,7 +47,7 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
     construct {
         visible = false;
 
-        var folder_icon = new Gtk.Image.from_icon_name ("folder-symbolic") {
+        header_icon = new Gtk.Image.from_icon_name ("folder-symbolic") {
             pixel_size = 14,
             css_classes = { "dimmed" }
         };
@@ -84,12 +87,36 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
             css_classes = { "flat" }
         };
 
+        open_link_button = new Gtk.Button.from_icon_name ("external-link-symbolic") {
+            valign = Gtk.Align.CENTER,
+            tooltip_text = _("Open in browser"),
+            css_classes = { "flat" },
+            visible = false
+        };
+
+        var link_pill_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
+        link_pill_box.append (new Gtk.Image.from_icon_name ("external-link-symbolic") {
+            pixel_size = 14
+        });
+        link_pill_box.append (new Gtk.Label (_("Watch online")) {
+            css_classes = { "caption" }
+        });
+
+        open_link_pill_button = new Gtk.Button () {
+            child = link_pill_box,
+            valign = Gtk.Align.CENTER,
+            css_classes = { "suggested-action", "media-panel-play-btn" },
+            visible = false
+        };
+
         var header_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-        header_box.append (folder_icon);
+        header_box.append (header_icon);
         header_box.append (folder_label);
         header_box.append (count_label);
         header_box.append (play_next_button);
         header_box.append (open_folder_button);
+        header_box.append (open_link_button);
+        header_box.append (open_link_pill_button);
 
         episodes_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
 
@@ -142,6 +169,24 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
             }
         });
 
+        open_link_button.clicked.connect (() => {
+            if (current_match != null && current_match.has_link) {
+                Services.MediaFinderService.get_default ().open_link_async.begin (
+                    get_root () as Gtk.Window,
+                    current_match.link
+                );
+            }
+        });
+
+        open_link_pill_button.clicked.connect (() => {
+            if (current_match != null && current_match.has_link) {
+                Services.MediaFinderService.get_default ().open_link_async.begin (
+                    get_root () as Gtk.Window,
+                    current_match.link
+                );
+            }
+        });
+
         show_more_button.clicked.connect (() => {
             show_all_episodes = !show_all_episodes;
             rebuild_episodes_list ();
@@ -179,27 +224,52 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
 
         visible = true;
 
-        string folder_name = match.folder_display_name ();
-        folder_label.label = folder_name;
-        folder_label.tooltip_text = match.disk_folder_path != "" ? match.disk_folder_path : folder_name;
+        bool has_local = match.has_folder || match.has_playable;
 
-        int file_count = match.unwatched_files.size;
-        if (file_count > 1) {
-            count_label.label = "%d".printf (file_count);
-            count_label.visible = true;
+        if (has_local) {
+            header_icon.icon_name = "folder-symbolic";
+            string folder_name = match.folder_display_name ();
+            folder_label.label = folder_name;
+            folder_label.tooltip_text = match.disk_folder_path != "" ? match.disk_folder_path : folder_name;
+
+            int file_count = match.unwatched_files.size;
+            if (file_count > 1) {
+                count_label.label = "%d".printf (file_count);
+                count_label.visible = true;
+            } else {
+                count_label.visible = false;
+            }
+
+            play_next_button.visible = match.has_playable;
+            if (match.has_playable) {
+                string ep_label = match.next_file.episode.strip ();
+                play_next_label.label = ep_label != "" ? _("Watch %s").printf (ep_label) : _("Watch");
+                play_next_button.tooltip_text = match.next_file.name;
+            }
+
+            open_folder_button.visible = match.has_folder;
+            open_folder_button.tooltip_text = _("Open folder: %s").printf (folder_name);
+
+            open_link_button.visible = match.has_link;
+            if (match.has_link) {
+                string host = Services.MediaFinderService.url_host_display (match.link);
+                open_link_button.tooltip_text = host != ""
+                    ? _("Open in browser (%s)").printf (host)
+                    : _("Open in browser");
+            }
+            open_link_pill_button.visible = false;
         } else {
+            header_icon.icon_name = "external-link-symbolic";
+            string host = Services.MediaFinderService.url_host_display (match.link);
+            folder_label.label = host != "" ? host : _("Online");
+            folder_label.tooltip_text = match.link;
             count_label.visible = false;
+            play_next_button.visible = false;
+            open_folder_button.visible = false;
+            open_link_button.visible = false;
+            open_link_pill_button.visible = match.has_link;
+            open_link_pill_button.tooltip_text = match.link;
         }
-
-        play_next_button.visible = match.has_playable;
-        if (match.has_playable) {
-            string ep_label = match.next_file.episode.strip ();
-            play_next_label.label = ep_label != "" ? _("Watch %s").printf (ep_label) : _("Watch");
-            play_next_button.tooltip_text = match.next_file.name;
-        }
-
-        open_folder_button.visible = match.has_folder;
-        open_folder_button.tooltip_text = _("Open folder: %s").printf (folder_name);
 
         rebuild_episodes_list ();
     }

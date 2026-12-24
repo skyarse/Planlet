@@ -109,9 +109,18 @@ namespace Planify.Tests.MediaFinder {
                         }
                     ]
                 },
+                "uid-online-only": {
+                    "title": "Online Stream",
+                    "category": "anime",
+                    "link": "https://stream.example.org/watch/123-demo.html",
+                    "diskFolderPath": null,
+                    "nextFile": null,
+                    "unwatchedFiles": []
+                },
                 "uid-unmatched": {
                     "title": "Not Downloaded Yet",
                     "category": "anime",
+                    "link": "",
                     "diskFolderPath": null,
                     "nextFile": null,
                     "unwatchedFiles": []
@@ -124,10 +133,17 @@ namespace Planify.Tests.MediaFinder {
         try {
             var map = Services.MediaFinderService.parse_index_json (sample_json, out updated_at);
             assert_cmpstr (updated_at, CompareOperator.EQ, "2026-12-23T20:00:00Z");
-            assert_true (map.size == 2);
+            assert_true (map.size == 3);
             assert_true (map.has_key ("uid-series"));
             assert_true (map.has_key ("uid-fallback-next"));
+            assert_true (map.has_key ("uid-online-only"));
             assert_false (map.has_key ("uid-unmatched"));
+
+            var online = map["uid-online-only"];
+            assert_false (online.has_folder);
+            assert_false (online.has_playable);
+            assert_true (online.has_link);
+            assert_cmpstr (online.link, CompareOperator.EQ, "https://stream.example.org/watch/123-demo.html");
 
             var series = map["uid-series"];
             assert_true (series.has_folder);
@@ -165,10 +181,39 @@ namespace Planify.Tests.MediaFinder {
         assert_true (threw);
     }
 
+    void test_extract_http_url_and_host () {
+        assert_cmpstr (
+            Services.MediaFinderService.extract_first_http_url ("Watch here: https://stream.example.org/watch/42-title.html."),
+            CompareOperator.EQ,
+            "https://stream.example.org/watch/42-title.html"
+        );
+        assert_cmpstr (
+            Services.MediaFinderService.extract_first_http_url ("[Episode](https://media.example.org/ep/1)"),
+            CompareOperator.EQ,
+            "https://media.example.org/ep/1"
+        );
+        assert_cmpstr (
+            Services.MediaFinderService.extract_first_http_url ("file:///etc/passwd"),
+            CompareOperator.EQ,
+            ""
+        );
+        assert_cmpstr (
+            Services.MediaFinderService.url_host_display ("https://stream.example.org/watch/42"),
+            CompareOperator.EQ,
+            "stream.example.org"
+        );
+        assert_cmpstr (
+            Services.MediaFinderService.url_host_display ("not a url"),
+            CompareOperator.EQ,
+            ""
+        );
+    }
+
     public void register_tests () {
         Test.add_func ("/core/media_finder/endpoint_url_validation", test_endpoint_url_validation);
         Test.add_func ("/core/media_finder/resolve_local_path", test_resolve_local_path_mapping_and_safety);
         Test.add_func ("/core/media_finder/parse_index_json", test_parse_index_json);
         Test.add_func ("/core/media_finder/parse_invalid_json", test_parse_invalid_json_throws);
+        Test.add_func ("/core/media_finder/extract_http_url_and_host", test_extract_http_url_and_host);
     }
 }

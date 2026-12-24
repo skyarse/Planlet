@@ -855,6 +855,10 @@ checkbutton.theme-selector radio:checked {
     color: @accent_color;
 }
 
+.media-inline-link {
+    color: @accent_color;
+}
+
 .media-finder-card {
     border-radius: 9px;
 }

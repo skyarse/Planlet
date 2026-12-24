@@ -36,6 +36,7 @@ public class Services.MediaTaskMatch : GLib.Object {
     public string uid { get; set; default = ""; }
     public string title { get; set; default = ""; }
     public string category { get; set; default = ""; }
+    public string link { get; set; default = ""; }
     public string disk_folder_path { get; set; default = ""; }
     public Services.MediaFileEntry? next_file { get; set; default = null; }
     public Gee.ArrayList<Services.MediaFileEntry> unwatched_files { get; set; default = new Gee.ArrayList<Services.MediaFileEntry> (); }
@@ -49,6 +50,12 @@ public class Services.MediaTaskMatch : GLib.Object {
     public bool has_playable {
         get {
             return next_file != null && next_file.path != "";
+        }
+    }
+
+    public bool has_link {
+        get {
+            return link != "" && Services.MediaFinderService.is_valid_endpoint_url (link);
         }
     }
 
@@ -181,6 +188,51 @@ public class Services.MediaFinderService : GLib.Object {
         return GLib.format_size ((uint64) bytes);
     }
 
+    public static string extract_first_http_url (string text) {
+        if (text.strip () == "") {
+            return "";
+        }
+        try {
+            var regex = new GLib.Regex ("https?://[^\\s<>\"'\\)\\]]+", GLib.RegexCompileFlags.CASELESS);
+            GLib.MatchInfo info;
+            if (regex.match (text, 0, out info)) {
+                string candidate = info.fetch (0);
+                while (candidate.length > 0 && (
+                    candidate.has_suffix (".") ||
+                    candidate.has_suffix (",") ||
+                    candidate.has_suffix (";") ||
+                    candidate.has_suffix ("!") ||
+                    candidate.has_suffix ("?")
+                )) {
+                    candidate = candidate.substring (0, candidate.length - 1);
+                }
+                if (is_valid_endpoint_url (candidate)) {
+                    return candidate;
+                }
+            }
+        } catch (GLib.RegexError e) {
+            return "";
+        }
+        return "";
+    }
+
+    public static string url_host_display (string raw_url) {
+        string trimmed = raw_url.strip ();
+        if (trimmed == "") {
+            return "";
+        }
+        try {
+            var uri = GLib.Uri.parse (trimmed, GLib.UriFlags.NONE);
+            string? host = uri.get_host ();
+            if (host != null && host.strip () != "") {
+                return host.strip ();
+            }
+        } catch (GLib.UriError e) {
+            return "";
+        }
+        return "";
+    }
+
     private static string json_opt_string (Json.Object obj, string key) {
         if (!obj.has_member (key) || obj.get_null_member (key)) {
             return "";
@@ -259,6 +311,10 @@ public class Services.MediaFinderService : GLib.Object {
             match.uid = uid;
             match.title = json_opt_string (entry_obj, "title");
             match.category = json_opt_string (entry_obj, "category");
+            string parsed_link = json_opt_string (entry_obj, "link");
+            if (is_valid_endpoint_url (parsed_link)) {
+                match.link = parsed_link;
+            }
             match.disk_folder_path = json_opt_string (entry_obj, "diskFolderPath");
 
             if (entry_obj.has_member ("nextFile") && !entry_obj.get_null_member ("nextFile")) {
@@ -289,7 +345,7 @@ public class Services.MediaFinderService : GLib.Object {
                 match.next_file = match.unwatched_files[0];
             }
 
-            if (match.has_folder || match.has_playable) {
+            if (match.has_folder || match.has_playable || match.has_link) {
                 result[uid] = match;
             }
         });
@@ -387,12 +443,41 @@ public class Services.MediaFinderService : GLib.Object {
         if (!applies_to_project (item.project_id)) {
             return null;
         }
-        if (get_root_path () == "") {
-            return null;
-        }
+
+        bool has_root = get_root_path () != "";
         if (matches_by_uid.has_key (item.id)) {
-            return matches_by_uid[item.id];
+            var cached = matches_by_uid[item.id];
+            bool local_ready = has_root && (cached.has_folder || cached.has_playable);
+            if (local_ready) {
+                if (!cached.has_link && item.description != null && item.description != "") {
+                    string fallback_url = extract_first_http_url (item.description);
+                    if (fallback_url != "") {
+                        cached.link = fallback_url;
+                    }
+                }
+                return cached;
+            }
+            if (cached.has_link) {
+                var online_only = new Services.MediaTaskMatch ();
+                online_only.uid = cached.uid;
+                online_only.title = cached.title;
+                online_only.category = cached.category;
+                online_only.link = cached.link;
+                return online_only;
+            }
         }
+
+        if (item.description != null && item.description != "") {
+            string desc_url = extract_first_http_url (item.description);
+            if (desc_url != "") {
+                var fallback = new Services.MediaTaskMatch ();
+                fallback.uid = item.id;
+                fallback.title = item.content;
+                fallback.link = desc_url;
+                return fallback;
+            }
+        }
+
         return null;
     }
 
@@ -630,6 +715,29 @@ public class Services.MediaFinderService : GLib.Object {
         } catch (Error e) {
             if (!(e is Gtk.DialogError.DISMISSED)) {
                 send_open_error_toast (folder_local, e.message);
+            }
+        }
+    }
+
+    public async void open_link_async (Gtk.Window? parent, string raw_url) {
+        string url = raw_url.strip ();
+        if (!is_valid_endpoint_url (url)) {
+            return;
+        }
+
+        var launcher = new Gtk.UriLauncher (url);
+        try {
+            yield launcher.launch (parent, null);
+        } catch (Error e) {
+            if (e is Gtk.DialogError.DISMISSED) {
+                return;
+            }
+            try {
+                GLib.AppInfo.launch_default_for_uri (url, null);
+            } catch (Error fallback_error) {
+                Services.EventBus.get_default ().send_toast (
+                    Util.get_default ().create_toast (fallback_error.message, 4)
+                );
             }
         }
     }

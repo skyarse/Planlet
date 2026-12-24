@@ -5162,3 +5162,15 @@ msgstr "Открыть папку с файлами"
 
 msgid "Empty response from media endpoint"
 msgstr "Пустой ответ от медиа-эндпоинта"
+
+msgid "Open in browser"
+msgstr "Открыть в браузере"
+
+msgid "Open in browser (%s)"
+msgstr "Открыть в браузере (%s)"
+
+msgid "Watch online"
+msgstr "Смотреть онлайн"
+
+msgid "Online"
+msgstr "Онлайн"
