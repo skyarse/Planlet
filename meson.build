@@ -38,6 +38,7 @@ add_global_arguments('-DGETTEXT_PACKAGE="@0@"'.format (application_id), language
 add_project_arguments('-DLIBICAL_GLIB_UNSTABLE_API=1', language: 'c')
 
 gio_dep = dependency('gio-2.0')
+gio_unix_dep = dependency('gio-unix-2.0')
 glib_dep = dependency('glib-2.0')
 gee_dep = dependency('gee-0.8')
 gtk_dep = dependency('gtk4')

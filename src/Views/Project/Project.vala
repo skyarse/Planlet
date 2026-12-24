@@ -32,6 +32,8 @@ public class Views.Project : Adw.Bin {
     private Widgets.ContextMenu.MenuCheckPicker priority_filter;
     private Widgets.ContextMenu.MenuPicker due_date_item;
     private Widgets.MultiSelectToolbar? multiselect_toolbar = null;
+    private Widgets.MagicButton magic_button;
+    private Gtk.Button header_add_button;
     private Gtk.Revealer indicator_revealer;
     private Gtk.Popover context_menu;
 
@@ -97,12 +99,21 @@ public class Views.Project : Adw.Bin {
         view_setting_overlay.child = view_setting_button;
         view_setting_overlay.add_overlay (indicator_revealer);
 
+        header_add_button = new Gtk.Button.from_icon_name ("plus-large-symbolic") {
+            valign = Gtk.Align.CENTER,
+            halign = Gtk.Align.CENTER,
+            tooltip_text = _("Add Task"),
+            css_classes = { "flat" },
+            visible = false
+        };
+
         headerbar = new Layouts.HeaderBar () {
             title = project.is_inbox_project ? _("Inbox") : project.name
         };
 
         headerbar.pack_end (menu_button);
         headerbar.pack_end (view_setting_overlay);
+        headerbar.pack_end (header_add_button);
         project_view_revealer = new Gtk.Revealer () {
             hexpand = true,
             vexpand = true,
@@ -125,7 +136,7 @@ public class Views.Project : Adw.Bin {
         project_stack.add (loading_spinner);
         project_stack.visible_child = project_view_revealer;
 
-        var magic_button = new Widgets.MagicButton ();
+        magic_button = new Widgets.MagicButton ();
 
         var content_overlay = new Gtk.Overlay () {
             hexpand = true,
@@ -139,6 +150,21 @@ public class Views.Project : Adw.Bin {
         signal_map[magic_button.clicked.connect (() => {
             prepare_new_item ();
         })] = magic_button;
+
+        signal_map[header_add_button.clicked.connect (() => {
+            prepare_new_item ();
+        })] = header_add_button;
+
+        var gsettings = Services.Settings.get_default ().settings;
+        signal_map[gsettings.changed["media-finder-enabled"].connect (() => {
+            update_add_button_placement ();
+        })] = gsettings;
+
+        signal_map[gsettings.changed["media-finder-project-id"].connect (() => {
+            update_add_button_placement ();
+        })] = gsettings;
+
+        update_add_button_placement ();
 
         toolbar_view = new Adw.ToolbarView () {
             bottom_bar_style = Adw.ToolbarStyle.RAISED_BORDER,
@@ -179,6 +205,7 @@ public class Views.Project : Adw.Bin {
                 Services.EventBus.get_default ().magic_button_visible (true);
                 Services.EventBus.get_default ().connect_typing_accel ();
             }
+            update_add_button_placement ();
         })] = project;
 
         signal_map[project.filter_added.connect (() => {
@@ -208,6 +235,12 @@ public class Views.Project : Adw.Bin {
             headerbar.update_title_box_visibility (visible);
         })] = project;
 
+    }
+
+    private void update_add_button_placement () {
+        bool use_header_add = Services.MediaFinderService.get_default ().applies_to_project (project.id);
+        header_add_button.visible = use_header_add && !project.show_multi_select;
+        magic_button.visible = !use_header_add && !project.show_multi_select;
     }
 
     private void create_context_menu () {

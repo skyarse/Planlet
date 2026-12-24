@@ -5039,3 +5039,222 @@ msgstr "Низкое потребление памяти без зависимо
 
 msgid "Native Wayland and KDE Plasma support"
 msgstr "Нативная поддержка Wayland и KDE Plasma"
+
+msgid "Enter a valid HTTP or HTTPS endpoint URL"
+msgstr "Введите корректный URL (HTTP или HTTPS)"
+
+msgid "Invalid endpoint URL"
+msgstr "Некорректный URL эндпоинта"
+
+msgid "Server returned HTTP %u"
+msgstr "Сервер вернул ошибку HTTP %u"
+
+msgid "Response exceeds maximum supported size"
+msgstr "Ответ сервера превышает допустимый размер"
+
+msgid "Cannot access %s (check mount and Flatpak folder access)"
+msgstr "Нет доступа к %s (проверьте монтирование и права Flatpak на папку)"
+
+msgid "Cannot open %s: %s"
+msgstr "Не удалось открыть %s: %s"
+
+msgid "Path not found: %s"
+msgstr "Путь не найден: %s"
+
+msgid "Invalid local media path configuration"
+msgstr "Неверно указана локальная папка медиафайлов"
+
+msgid "Watch"
+msgstr "Смотреть"
+
+msgid "Open folder"
+msgstr "Открыть папку"
+
+msgid "Watch %s"
+msgstr "Смотреть %s"
+
+msgid "Open folder: %s"
+msgstr "Открыть папку: %s"
+
+msgid "Show %d more"
+msgstr "Показать ещё %d"
+
+msgid "Media Finder"
+msgstr "Медиа-интеграция"
+
+msgid "Connect Planlet to an external JSON media index to launch episodes and open local folders directly from tasks."
+msgstr "Подключите внешний JSON-индекс медиафайлов, чтобы запускать серии и открывать локальные папки прямо из задач."
+
+msgid "Enable Media Finder"
+msgstr "Включить медиа-интеграцию"
+
+msgid "Show Play and Open Folder buttons on matched tasks"
+msgstr "Показывать кнопки запуска и открытия папки у найденных задач"
+
+msgid "Target Project"
+msgstr "Целевой проект"
+
+msgid "Limit media buttons to a specific list or show them everywhere"
+msgstr "Показывать кнопки только в выбранном списке или во всех проектах"
+
+msgid "JSON Endpoint URL"
+msgstr "URL JSON-эндпоинта"
+
+msgid "API Key (Optional)"
+msgstr "API-ключ (необязательно)"
+
+msgid "Connection"
+msgstr "Подключение"
+
+msgid "HTTP or HTTPS endpoint returning a planletByUid JSON map. Leave API key empty for local LAN endpoints."
+msgstr "HTTP/HTTPS-эндпоинт, возвращающий карту planletByUid в JSON. Для локальной сети API-ключ можно оставить пустым."
+
+msgid "Local Media Folder"
+msgstr "Локальная папка загрузок"
+
+msgid "Choose folder"
+msgstr "Выбрать папку"
+
+msgid "Local folder mapped to downloads paths from the endpoint. In Flatpak, grant read-only access with flatpak override --user --filesystem=/path:ro io.github.skyarse.Planlet."
+msgstr "Локальная папка, соответствующая путям downloads из индекса. В Flatpak выдайте доступ на чтение командой flatpak override --user --filesystem=/путь:ro io.github.skyarse.Planlet."
+
+msgid "Local folder mapped to downloads paths returned by the endpoint."
+msgstr "Локальная папка, соответствующая путям downloads из индекса."
+
+msgid "Local Files"
+msgstr "Локальные файлы"
+
+msgid "Refresh media index"
+msgstr "Обновить индекс медиафайлов"
+
+msgid "Index Status"
+msgstr "Состояние индекса"
+
+msgid "Select Local Media Folder"
+msgstr "Выберите локальную папку загрузок"
+
+msgid "Media index updated (%d matched tasks)"
+msgstr "Индекс медиафайлов обновлён (совпадений: %d)"
+
+msgid "Refreshing media index…"
+msgstr "Обновление индекса медиафайлов…"
+
+msgid "Enter endpoint URL and local media folder"
+msgstr "Укажите URL эндпоинта и локальную папку"
+
+msgid "Matched tasks: %d"
+msgstr "Найдено задач: %d"
+
+msgid "Not loaded yet"
+msgstr "Ещё не загружено"
+
+msgid "Open local episodes and folders directly from tasks"
+msgstr "Открывать серии и локальные папки прямо из задач"
+
+msgid "Watch %s — %s"
+msgstr "Смотреть %s — %s"
+
+msgid "Watch next file"
+msgstr "Смотреть следующую серию"
+
+msgid "Open media folder"
+msgstr "Открыть папку с файлами"
+
+msgid "Empty response from media endpoint"
+msgstr "Пустой ответ от медиа-эндпоинта"
+
+msgid "Open in browser"
+msgstr "Открыть в браузере"
+
+msgid "Open in browser (%s)"
+msgstr "Открыть в браузере (%s)"
+
+msgid "Watch online"
+msgstr "Смотреть онлайн"
+
+msgid "Online"
+msgstr "Онлайн"
+
+msgid "Sortbox"
+msgstr "Sortbox"
+
+msgid "Sortbox is not running or socket is not accessible"
+msgstr "Sortbox не запущен или нет доступа к его локальному сокету"
+
+msgid "File is no longer available in Sortbox"
+msgstr "Файл больше недоступен в Sortbox"
+
+msgid "Sortbox request failed"
+msgstr "Ошибка запроса к Sortbox"
+
+msgid "Sortbox communication error: %s"
+msgstr "Ошибка связи с Sortbox: %s"
+
+msgid "Open local episodes, Sortbox downloads, or online links directly from tasks. Each source works independently."
+msgstr "Открывайте локальные серии, загрузки из Sortbox или онлайн-ссылки прямо из задач. Каждый источник работает независимо."
+
+msgid "Show Play, Open Folder, and Browser buttons on matched tasks"
+msgstr "Показывать кнопки запуска, папки и браузера у подходящих задач"
+
+msgid "Use Sortbox (Disassembly Downloads)"
+msgstr "Использовать Sortbox (Disassembly Downloads)"
+
+msgid "Locate and open files downloaded from task links, even after Sortbox renames or moves them"
+msgstr "Находить и открывать файлы, скачанные со страниц из задач, даже после переименования и переноса в Sortbox"
+
+msgid "Connects to Sortbox locally without needing a server. In Flatpak, allow socket access with flatpak override --user --filesystem=xdg-data/downloads-triage io.github.skyarse.Planlet."
+msgstr "Подключается к локальному Sortbox без внешнего сервера. В Flatpak разрешите доступ к сокету командой flatpak override --user --filesystem=xdg-data/downloads-triage io.github.skyarse.Planlet."
+
+msgid "Connects to a running Sortbox daemon locally without needing an external server."
+msgstr "Подключается к работающему локальному Sortbox без внешнего сервера."
+
+msgid "Sortbox Integration"
+msgstr "Интеграция с Sortbox"
+
+msgid "Add Local Folder Path"
+msgstr "Добавить путь к локальной папке"
+
+msgid "Add folder"
+msgstr "Добавить папку"
+
+msgid "Local Media Folders (Optional)"
+msgstr "Локальные папки загрузок (необязательно)"
+
+msgid "Folders scanned by task title when a file is not found in the remote index or Sortbox."
+msgstr "Папки для запасного поиска по названию задачи, если файл не найден в сервере или Sortbox."
+
+msgid "JSON Endpoint URL (Optional)"
+msgstr "URL JSON-эндпоинта (необязательно)"
+
+msgid "Remote Index Local Root Folder"
+msgstr "Корневая папка для внешнего индекса"
+
+msgid "Optional HTTP/HTTPS endpoint returning a planletByUid JSON map. Leave blank to use Sortbox or local folders only. In Flatpak, grant folder access with flatpak override --user --filesystem=/path:ro io.github.skyarse.Planlet."
+msgstr "Необязательный HTTP/HTTPS-эндпоинт с картой planletByUid. Оставьте пустым, если используете только Sortbox или локальные папки. В Flatpak выдайте доступ: flatpak override --user --filesystem=/путь:ro io.github.skyarse.Planlet."
+
+msgid "Optional HTTP/HTTPS endpoint returning a planletByUid JSON map. Leave blank to use Sortbox or local folders only."
+msgstr "Необязательный HTTP/HTTPS-эндпоинт с картой planletByUid. Оставьте пустым, если используете только Sortbox или локальные папки."
+
+msgid "External JSON Index (Optional)"
+msgstr "Внешний JSON-индекс (необязательно)"
+
+msgid "Enter an absolute folder path starting with /"
+msgstr "Введите абсолютный путь к папке, начинающийся с /"
+
+msgid "Remove folder"
+msgstr "Удалить папку"
+
+msgid "Index: %d"
+msgstr "Индекс: %d"
+
+msgid "Sortbox: %d"
+msgstr "Sortbox: %d"
+
+msgid "Sortbox: not detected"
+msgstr "Sortbox: не обнаружен"
+
+msgid "Local: %d"
+msgstr "Локально: %d"
+
+msgid "Browser links only (enable Sortbox, local folders, or JSON index)"
+msgstr "Только ссылки в браузере (включите Sortbox, локальные папки или JSON-индекс)"

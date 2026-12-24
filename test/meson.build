@@ -29,6 +29,7 @@ test_core_sources = [
     'test-core-runner.vala',
     'core/test-item-sorting.vala',
     'core/test-json-utils.vala',
+    'core/test-media-finder.vala',
     'core/test-duedate.vala',
     'core/test-date-recognition.vala'
 ]

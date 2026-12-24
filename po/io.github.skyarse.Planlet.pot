@@ -4045,3 +4045,222 @@ msgstr ""
 msgctxt "shortcut window"
 msgid "Open Previous Project"
 msgstr ""
+
+msgid "Enter a valid HTTP or HTTPS endpoint URL"
+msgstr ""
+
+msgid "Invalid endpoint URL"
+msgstr ""
+
+msgid "Server returned HTTP %u"
+msgstr ""
+
+msgid "Response exceeds maximum supported size"
+msgstr ""
+
+msgid "Cannot access %s (check mount and Flatpak folder access)"
+msgstr ""
+
+msgid "Cannot open %s: %s"
+msgstr ""
+
+msgid "Path not found: %s"
+msgstr ""
+
+msgid "Invalid local media path configuration"
+msgstr ""
+
+msgid "Watch"
+msgstr ""
+
+msgid "Open folder"
+msgstr ""
+
+msgid "Watch %s"
+msgstr ""
+
+msgid "Open folder: %s"
+msgstr ""
+
+msgid "Show %d more"
+msgstr ""
+
+msgid "Media Finder"
+msgstr ""
+
+msgid "Connect Planlet to an external JSON media index to launch episodes and open local folders directly from tasks."
+msgstr ""
+
+msgid "Enable Media Finder"
+msgstr ""
+
+msgid "Show Play and Open Folder buttons on matched tasks"
+msgstr ""
+
+msgid "Target Project"
+msgstr ""
+
+msgid "Limit media buttons to a specific list or show them everywhere"
+msgstr ""
+
+msgid "JSON Endpoint URL"
+msgstr ""
+
+msgid "API Key (Optional)"
+msgstr ""
+
+msgid "Connection"
+msgstr ""
+
+msgid "HTTP or HTTPS endpoint returning a planletByUid JSON map. Leave API key empty for local LAN endpoints."
+msgstr ""
+
+msgid "Local Media Folder"
+msgstr ""
+
+msgid "Choose folder"
+msgstr ""
+
+msgid "Local folder mapped to downloads paths from the endpoint. In Flatpak, grant read-only access with flatpak override --user --filesystem=/path:ro io.github.skyarse.Planlet."
+msgstr ""
+
+msgid "Local folder mapped to downloads paths returned by the endpoint."
+msgstr ""
+
+msgid "Local Files"
+msgstr ""
+
+msgid "Refresh media index"
+msgstr ""
+
+msgid "Index Status"
+msgstr ""
+
+msgid "Select Local Media Folder"
+msgstr ""
+
+msgid "Media index updated (%d matched tasks)"
+msgstr ""
+
+msgid "Refreshing media index…"
+msgstr ""
+
+msgid "Enter endpoint URL and local media folder"
+msgstr ""
+
+msgid "Matched tasks: %d"
+msgstr ""
+
+msgid "Not loaded yet"
+msgstr ""
+
+msgid "Open local episodes and folders directly from tasks"
+msgstr ""
+
+msgid "Watch %s — %s"
+msgstr ""
+
+msgid "Watch next file"
+msgstr ""
+
+msgid "Open media folder"
+msgstr ""
+
+msgid "Empty response from media endpoint"
+msgstr ""
+
+msgid "Open in browser"
+msgstr ""
+
+msgid "Open in browser (%s)"
+msgstr ""
+
+msgid "Watch online"
+msgstr ""
+
+msgid "Online"
+msgstr ""
+
+msgid "Sortbox"
+msgstr ""
+
+msgid "Sortbox is not running or socket is not accessible"
+msgstr ""
+
+msgid "File is no longer available in Sortbox"
+msgstr ""
+
+msgid "Sortbox request failed"
+msgstr ""
+
+msgid "Sortbox communication error: %s"
+msgstr ""
+
+msgid "Open local episodes, Sortbox downloads, or online links directly from tasks. Each source works independently."
+msgstr ""
+
+msgid "Show Play, Open Folder, and Browser buttons on matched tasks"
+msgstr ""
+
+msgid "Use Sortbox (Disassembly Downloads)"
+msgstr ""
+
+msgid "Locate and open files downloaded from task links, even after Sortbox renames or moves them"
+msgstr ""
+
+msgid "Connects to Sortbox locally without needing a server. In Flatpak, allow socket access with flatpak override --user --filesystem=xdg-data/downloads-triage io.github.skyarse.Planlet."
+msgstr ""
+
+msgid "Connects to a running Sortbox daemon locally without needing an external server."
+msgstr ""
+
+msgid "Sortbox Integration"
+msgstr ""
+
+msgid "Add Local Folder Path"
+msgstr ""
+
+msgid "Add folder"
+msgstr ""
+
+msgid "Local Media Folders (Optional)"
+msgstr ""
+
+msgid "Folders scanned by task title when a file is not found in the remote index or Sortbox."
+msgstr ""
+
+msgid "JSON Endpoint URL (Optional)"
+msgstr ""
+
+msgid "Remote Index Local Root Folder"
+msgstr ""
+
+msgid "Optional HTTP/HTTPS endpoint returning a planletByUid JSON map. Leave blank to use Sortbox or local folders only. In Flatpak, grant folder access with flatpak override --user --filesystem=/path:ro io.github.skyarse.Planlet."
+msgstr ""
+
+msgid "Optional HTTP/HTTPS endpoint returning a planletByUid JSON map. Leave blank to use Sortbox or local folders only."
+msgstr ""
+
+msgid "External JSON Index (Optional)"
+msgstr ""
+
+msgid "Enter an absolute folder path starting with /"
+msgstr ""
+
+msgid "Remove folder"
+msgstr ""
+
+msgid "Index: %d"
+msgstr ""
+
+msgid "Sortbox: %d"
+msgstr ""
+
+msgid "Sortbox: not detected"
+msgstr ""
+
+msgid "Local: %d"
+msgstr ""
+
+msgid "Browser links only (enable Sortbox, local folders, or JSON index)"
+msgstr ""
