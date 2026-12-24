@@ -99,6 +99,16 @@ public class Layouts.ItemRow : Layouts.ItemBase {
     private Gtk.Revealer hide_subtask_revealer;
     private Widgets.ContextMenu.MenuItem no_date_item;
     private Widgets.ContextMenu.MenuItem pinboard_item;
+    private Widgets.ContextMenu.MenuItem? media_play_menu_item = null;
+    private Widgets.ContextMenu.MenuItem? media_folder_menu_item = null;
+    private Widgets.ContextMenu.MenuItem? media_link_menu_item = null;
+    private Widgets.ContextMenu.MenuSeparator? media_menu_separator = null;
+
+    private Gtk.Box media_actions_box;
+    private Gtk.Button media_play_button;
+    private Gtk.Button media_folder_button;
+    private Gtk.Button media_link_button;
+    private Widgets.MediaEpisodePanel? media_episode_panel = null;
 
     private Gtk.DropControllerMotion drop_motion_ctrl;
     private Gtk.DragSource drag_source;
@@ -397,10 +407,47 @@ public class Layouts.ItemRow : Layouts.ItemBase {
             reveal_child = !is_project_view
         };
 
+        media_play_button = new Gtk.Button () {
+            child = new Gtk.Image.from_icon_name ("media-playback-start-symbolic") {
+                pixel_size = 13
+            },
+            valign = CENTER,
+            css_classes = { "flat", "media-inline-btn", "media-inline-play" },
+            visible = false
+        };
+
+        media_folder_button = new Gtk.Button () {
+            child = new Gtk.Image.from_icon_name ("folder-open-symbolic") {
+                pixel_size = 13
+            },
+            valign = CENTER,
+            css_classes = { "flat", "media-inline-btn" },
+            visible = false
+        };
+
+        media_link_button = new Gtk.Button () {
+            child = new Gtk.Image.from_icon_name ("external-link-symbolic") {
+                pixel_size = 13
+            },
+            valign = CENTER,
+            css_classes = { "flat", "media-inline-btn", "media-inline-link" },
+            visible = false
+        };
+
+        media_actions_box = new Gtk.Box (HORIZONTAL, 2) {
+            valign = CENTER,
+            margin_start = 6,
+            visible = false
+        };
+        media_actions_box.append (media_play_button);
+        media_actions_box.append (media_folder_button);
+        media_actions_box.append (media_link_button);
+
         var right_box = new Gtk.Box (HORIZONTAL, 0) {
             hexpand = true,
             halign = END
         };
+        right_box.append (media_actions_box);
         right_box.append (deadline_revealer);
         right_box.append (project_name_label_revealer);
 
@@ -716,6 +763,11 @@ public class Layouts.ItemRow : Layouts.ItemBase {
             if (edit) {
                 return;
             }
+
+            var target = itemrow_box.pick (x, y, Gtk.PickFlags.DEFAULT);
+            if (target != null && (target == media_actions_box || target.is_ancestor (media_actions_box))) {
+                return;
+            }
             
             if (Services.Settings.get_default ().settings.get_boolean ("attention-at-one")) {
                 if (Services.EventBus.get_default ().item_edit_active) {
@@ -958,6 +1010,41 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         signals_map[Services.EventBus.get_default ().day_changed.connect (() => {
             update_request ();
         })] = Services.EventBus.get_default ();
+
+        signals_map[media_play_button.clicked.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_playable) {
+                Services.MediaFinderService.get_default ().open_match_file_async.begin (
+                    get_root () as Gtk.Window,
+                    match.next_file
+                );
+            }
+        })] = media_play_button;
+
+        signals_map[media_folder_button.clicked.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_folder) {
+                Services.MediaFinderService.get_default ().open_match_folder_async.begin (
+                    get_root () as Gtk.Window,
+                    match
+                );
+            }
+        })] = media_folder_button;
+
+        signals_map[media_link_button.clicked.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_link) {
+                Services.MediaFinderService.get_default ().open_link_async.begin (
+                    get_root () as Gtk.Window,
+                    match.link
+                );
+            }
+        })] = media_link_button;
+
+        var media_finder = Services.MediaFinderService.get_default ();
+        signals_map[media_finder.updated.connect (() => {
+            update_media_actions ();
+        })] = media_finder;
 
         signals_map[notify["edit"].connect (() => {
             if (!edit) {
@@ -1214,6 +1301,7 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         check_description ();
         check_reminders ();
         check_deadline ();
+        update_media_actions ();
 
         if (edit) {
             add_css_class ("task-editing");
@@ -1275,6 +1363,73 @@ public class Layouts.ItemRow : Layouts.ItemBase {
 
     private void check_description () {
         description_image_revealer.reveal_child = !edit && item.description != null && Util.get_default ().line_break_to_space (item.description).length > 0;
+    }
+
+    private void update_media_actions () {
+        var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+        if (match == null) {
+            media_actions_box.visible = false;
+            media_play_button.visible = false;
+            media_folder_button.visible = false;
+            media_link_button.visible = false;
+        } else {
+            bool has_local = match.has_playable || match.has_folder;
+            media_play_button.visible = match.has_playable;
+            if (match.has_playable) {
+                string ep = match.next_file.episode.strip ();
+                media_play_button.tooltip_text = ep != ""
+                    ? _("Watch %s — %s").printf (ep, match.next_file.name)
+                    : _("Watch %s").printf (match.next_file.name);
+            }
+
+            media_folder_button.visible = match.has_folder;
+            if (match.has_folder) {
+                media_folder_button.tooltip_text = _("Open folder: %s").printf (match.folder_display_name ());
+            }
+
+            media_link_button.visible = !has_local && match.has_link;
+            if (media_link_button.visible) {
+                string host = Services.MediaFinderService.url_host_display (match.link);
+                media_link_button.tooltip_text = host != ""
+                    ? _("Open in browser (%s)").printf (host)
+                    : _("Open in browser");
+            }
+
+            media_actions_box.visible = media_play_button.visible || media_folder_button.visible || media_link_button.visible;
+        }
+
+        if (media_episode_panel != null) {
+            media_episode_panel.refresh_ui ();
+        }
+        update_media_context_menu ();
+    }
+
+    private void update_media_context_menu () {
+        if (media_play_menu_item == null || media_folder_menu_item == null || media_link_menu_item == null || media_menu_separator == null) {
+            return;
+        }
+
+        var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+        if (match == null) {
+            media_play_menu_item.visible = false;
+            media_folder_menu_item.visible = false;
+            media_link_menu_item.visible = false;
+            media_menu_separator.visible = false;
+            return;
+        }
+
+        media_play_menu_item.visible = match.has_playable;
+        if (match.has_playable) {
+            string ep = match.next_file.episode.strip ();
+            media_play_menu_item.title = ep != "" ? _("Watch %s").printf (ep) : _("Watch next file");
+        }
+        media_folder_menu_item.visible = match.has_folder;
+        media_link_menu_item.visible = match.has_link;
+        if (match.has_link) {
+            string host = Services.MediaFinderService.url_host_display (match.link);
+            media_link_menu_item.title = host != "" ? _("Open in browser (%s)").printf (host) : _("Open in browser");
+        }
+        media_menu_separator.visible = media_play_menu_item.visible || media_folder_menu_item.visible || media_link_menu_item.visible;
     }
 
     private void check_reminders () {
@@ -1390,6 +1545,7 @@ public class Layouts.ItemRow : Layouts.ItemBase {
             }
 
             pinboard_item.title = item.pinned ? _ ("Unpin") : _ ("Pin");
+            update_media_context_menu ();
 
             menu_handle_popover.pointing_to = { ((int) x), (int) y, 1, 1 };
             menu_handle_popover.popup ();
@@ -1420,9 +1576,18 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         var delete_item = new Widgets.ContextMenu.MenuItem (_ ("Delete Task"), "user-trash-symbolic");
         delete_item.add_css_class ("menu-item-danger");
 
+        media_play_menu_item = new Widgets.ContextMenu.MenuItem (_("Watch next file"), "media-playback-start-symbolic");
+        media_folder_menu_item = new Widgets.ContextMenu.MenuItem (_("Open media folder"), "folder-open-symbolic");
+        media_link_menu_item = new Widgets.ContextMenu.MenuItem (_("Open in browser"), "external-link-symbolic");
+        media_menu_separator = new Widgets.ContextMenu.MenuSeparator ();
+
         var menu_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         menu_box.margin_top = menu_box.margin_bottom = 3;
 
+        menu_box.append (media_play_menu_item);
+        menu_box.append (media_folder_menu_item);
+        menu_box.append (media_link_menu_item);
+        menu_box.append (media_menu_separator);
         menu_box.append (complete_item);
         menu_box.append (edit_item);
         menu_box.append (new Widgets.ContextMenu.MenuSeparator ());
@@ -1440,6 +1605,38 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         }
         menu_box.append (duplicate_item);
         menu_box.append (new Widgets.ContextMenu.MenuSeparator ());
+
+        signals_map[media_play_menu_item.activate_item.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_playable) {
+                Services.MediaFinderService.get_default ().open_match_file_async.begin (
+                    get_root () as Gtk.Window,
+                    match.next_file
+                );
+            }
+        })] = media_play_menu_item;
+
+        signals_map[media_folder_menu_item.activate_item.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_folder) {
+                Services.MediaFinderService.get_default ().open_match_folder_async.begin (
+                    get_root () as Gtk.Window,
+                    match
+                );
+            }
+        })] = media_folder_menu_item;
+
+        signals_map[media_link_menu_item.activate_item.connect (() => {
+            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
+            if (match != null && match.has_link) {
+                Services.MediaFinderService.get_default ().open_link_async.begin (
+                    get_root () as Gtk.Window,
+                    match.link
+                );
+            }
+        })] = media_link_menu_item;
+
+        update_media_context_menu ();
 
         signals_map[today_item.activate_item.connect (() => {
             update_date (Utils.Datetime.get_date_only (new DateTime.now_local ()));
@@ -2208,6 +2405,14 @@ public class Layouts.ItemRow : Layouts.ItemBase {
             details_grid.insert_child_after (item_labels, markdown_revealer);
         }
 
+        if (media_episode_panel == null) {
+            media_episode_panel = new Widgets.MediaEpisodePanel (false);
+            media_episode_panel.present_item (item);
+            details_grid.insert_child_after (media_episode_panel, item_labels);
+        } else {
+            media_episode_panel.present_item (item);
+        }
+
         if (schedule_button != null) {
             return;
         }
@@ -2472,6 +2677,7 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         }
 
         if (attachments != null) attachments.clean_up ();
+        if (media_episode_panel != null) media_episode_panel.clean_up ();
         if (item_labels != null) item_labels.clean_up ();
         if (labels_summary != null) labels_summary.clean_up ();
         if (schedule_button != null) schedule_button.clean_up ();

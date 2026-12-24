@@ -134,6 +134,13 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
         backups_row.title = _("Backups");
         backups_row.subtitle = _("Manage automatic and manual backups");
 
+        var media_finder_row = new Adw.ActionRow ();
+        media_finder_row.activatable = true;
+        media_finder_row.add_prefix (generate_icon ("video-camera-symbolic"));
+        media_finder_row.add_suffix (generate_icon ("go-next-symbolic"));
+        media_finder_row.title = _("Media Finder");
+        media_finder_row.subtitle = _("Open local episodes and folders directly from tasks");
+
         var personalization_group = new Adw.PreferencesGroup ();
         personalization_group.add (home_page_row);
         personalization_group.add (general_row);
@@ -142,6 +149,7 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
         personalization_group.add (appearance_row);
         personalization_group.add (quick_add_row);
         personalization_group.add (backups_row);
+        personalization_group.add (media_finder_row);
 
         page.add (personalization_group);
 
@@ -183,6 +191,10 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
         signal_map[backups_row.activated.connect (() => {
             push_subpage (build_page ("backups-page"));
         })] = backups_row;
+
+        signal_map[media_finder_row.activated.connect (() => {
+            push_subpage (build_page ("media-finder-page"));
+        })] = media_finder_row;
 
         signal_map[delete_row.activated.connect (() => {
             Util.get_default ().clear_database (_("Delete All Data?"),
@@ -231,6 +243,9 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
                 break;
             case "backups-page":
                 page_map[page] = new Dialogs.Preferences.Pages.Backup (this);
+                break;
+            case "media-finder-page":
+                page_map[page] = new Dialogs.Preferences.Pages.MediaFinder (this);
                 break;
             case "sidebar-page":
                 page_map[page] = new Dialogs.Preferences.Pages.Sidebar (this);

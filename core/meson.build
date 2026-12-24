@@ -16,6 +16,7 @@ core_files = files(
     'Services/EventBus.vala',
     'Services/Database.vala',
     'Services/LogService.vala',
+    'Services/MediaFinderService.vala',
     'Services/Store.vala',
     'Services/BackupExporter.vala',
     'Services/ColorSchemeSettings.vala',
@@ -115,6 +116,7 @@ chrono_dep = dependency('chrono', fallback: ['chrono', 'libchrono_dep'])
 core_deps = [
   chrono_dep,
   gio_dep,
+  gio_unix_dep,
   glib_dep,
   gee_dep,
   gtk_dep,

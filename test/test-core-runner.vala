@@ -109,6 +109,7 @@ int main (string[] args) {
 
     Planify.Tests.ItemSorting.register_tests ();
     Planify.Tests.JsonUtils.register_tests ();
+    Planify.Tests.MediaFinder.register_tests ();
     Planify.Tests.DueDate.register_tests ();
     Planify.Tests.DateRecognition.register_tests ();
     Test.add_func ("/core/language_resolution", test_language_resolution);

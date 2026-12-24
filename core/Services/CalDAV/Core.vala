@@ -331,6 +331,7 @@ public class Services.CalDAV.Core : GLib.Object {
             source.sync_finished ();
             source.sync_status = null;
             source.last_sync = new GLib.DateTime.now_local ().to_string ();
+            Services.MediaFinderService.get_default ().refresh_async.begin (true);
 
             // Sync Deck if enabled
             if (source.caldav_data.caldav_type == CalDAVType.NEXTCLOUD && source.caldav_data.use_deck) {
