@@ -14,7 +14,7 @@ Planlet — форк Planify на GTK 4, libadwaita, Vala и небольшом 
 | `data/` и `po/` | Схема GSettings (`io.github.skyarse.Planlet.gschema.xml`), CSS-стили, SVG-иконки, man-страница и переводы (`en`, `ru`). |
 | `test/` | Наборы автотестов Meson (`core`, `cli`, `caldav` с Python mock-сервером, `caldav-integration`). |
 | `build-aux/` и `.github/` | Манифест Flatpak, сборка AppImage (`AppRun`, `stage.py`), генератор OSTree-репозитория для GitHub Pages, Trivy-сканер и CI workflows. |
-| `android/` | Экспериментальный Android-компаньон на Java (`local.plan.tasks`, `0.1.0-dev`), собираемый отдельным workflow `.github/workflows/android.yml`. |
+| `android/` | Нативное Android-приложение на Kotlin, Jetpack Compose, Material 3 и Room (`io.github.skyarse.planlet`): двусторонняя CalDAV-синхронизация, оффлайн-очередь, подзадачи, секции, Kanban, уведомления, повторы, виджет рабочего стола, JSON-бэкапы и темы (Light / Dark / Dark Blue). Собирается и подписывается в общем workflow `.github/workflows/planlet.yml`. |
 
 ## Поток данных и хранение
 
@@ -50,7 +50,8 @@ flowchart LR
 ## Сборка и проверка
 
 CI (`.github/workflows/planlet.yml` на `ubuntu-26.04`) выполняет:
-1. Unit-тесты Rust (`core/Utils/markdown_spans.rs`) и Meson (`--suite core --suite cli --suite caldav`).
-2. Сборку Flatpak (рантайм `org.gnome.Platform//50`), подписанного GPG OSTree-репозитория и AppImage с `gh-releases-zsync`.
-3. Сканирование безопасности Trivy через общий workflow `skyarse/ci-workflows` (плюс еженедельный аудит в `trivy-scheduled.yml`).
-4. Публикацию OSTree на GitHub Pages и артефактов релиза на GitHub Releases при ручных релизах и по еженедельному расписанию (пятница 19:00 МСК), а также автоматическое обновление зависимостей (`dependabot-auto-merge.yml`) и синхронизацию `main` → `dev` (`sync-main-to-dev.yml`).
+1. Unit-тесты Rust (`core/Utils/markdown_spans.rs`) и Meson (`--suite core --suite cli --suite caldav --suite data` с валидацией `.desktop`, AppStream metainfo и GSettings-схемы).
+2. Unit-тесты Android (`gradle testDebugUnitTest`), сборку подписанного релизного APK (`Planlet-android.apk`) и проверку SHA-256 отпечатка сертификата подписи через `apksigner`.
+3. Сборку Flatpak (рантайм `org.gnome.Platform//50`), подписанного GPG OSTree-репозитория и AppImage с `gh-releases-zsync`.
+4. Сканирование безопасности Trivy через общий workflow `skyarse/ci-workflows` (плюс еженедельный аудит в `trivy-scheduled.yml`).
+5. Публикацию OSTree на GitHub Pages и артефактов релиза (Flatpak, AppImage, APK) на GitHub Releases при ручных релизах и по еженедельному расписанию (пятница 19:00 МСК), а также автоматическое обновление зависимостей (`dependabot-auto-merge.yml`) и синхронизацию `main` → `dev` (`sync-main-to-dev.yml`).

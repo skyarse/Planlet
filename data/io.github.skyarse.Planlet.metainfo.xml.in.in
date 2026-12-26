@@ -28,6 +28,41 @@
   <url type="vcs-browser">https://github.com/skyarse/Planlet</url>
   <launchable type="desktop-id">@appid@.desktop</launchable>
   <releases>
+    <release version="5.3.5" date="2026-12-26" urgency="medium">
+      <description translate="no">
+        <p>Fixed desktop and Android stability and sync issues: Quick Add manual reminders, section action guards, Android CalDAV project ID migration and 412 conflict retries, Android 14-17 home-screen widget clicks, and alarm rescheduling on boot and package update.</p>
+      </description>
+    </release>
+    <release version="5.3.3" date="2026-12-24" urgency="medium">
+      <description translate="no">
+        <p>Added local Media Finder integration supporting Sortbox IPC, local folders, and optional external JSON indexes to open downloaded episodes and folders directly from tasks.</p>
+      </description>
+    </release>
+    <release version="5.3.1" date="2026-12-21" urgency="medium">
+      <description translate="no">
+        <p>Rotated permanent Flatpak GPG and Android APK release signing keys for continuous updates across Discover, F-Droid, and GitHub Releases.</p>
+      </description>
+    </release>
+    <release version="5.3.0" date="2026-12-21" urgency="medium">
+      <description translate="no">
+        <p>Fixed desktop task-opening scroll jumps and triple-click text selection; upgraded the Android companion with inline expandable subtasks, categorized Settings, Dark Blue theme, desktop completion sound, and adaptive icon safe-zone fixes.</p>
+      </description>
+    </release>
+    <release version="5.2.0" date="2026-12-15" urgency="medium">
+      <description translate="no">
+        <p>Expanded Android companion parity with desktop settings, font scaling, light status bar contrast fixes, and bilingual Russian/English smart date recognition.</p>
+      </description>
+    </release>
+    <release version="5.1.0" date="2026-12-15" urgency="medium">
+      <description translate="no">
+        <p>Added bidirectional CalDAV sync, offline queue, reminders, Kanban view, home-screen widget, and JSON backups to the Kotlin Jetpack Compose Android companion.</p>
+      </description>
+    </release>
+    <release version="5.0.0" date="2026-12-15" urgency="medium">
+      <description translate="no">
+        <p>Completed a full codebase audit fixing SQLite reliability, CalDAV sync edge cases, backup rollback safety, memory leaks, and cross-platform packaging.</p>
+      </description>
+    </release>
     <release version="4.20.23" date="2026-12-11" urgency="medium">
       <description translate="no">
         <p>Fixed duplicated tasks appearing at the top instead of directly below the source task (including subtasks and CalDAV ordering), darkened toast notifications in Dark and Dark Blue themes to match floating surfaces, removed the link-edit popover on click so description links open directly in the browser on left click, and restored task completion sound in both Flatpak (adding pulseaudio socket access) and AppImage (restoring host library environment for pw-play/paplay).</p>

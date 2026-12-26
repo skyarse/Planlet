@@ -149,7 +149,7 @@ jobs:
           is_dependabot_commit = (
               actor == "dependabot[bot]"
               or "dependabot[bot]" in head_meta
-              or (len(parents) == 2 and "dependabot" in head_meta)
+              or (len(parents) >= 3 and "dependabot" in head_meta)
           )
 
           should_release = False
@@ -306,7 +306,7 @@ jobs:
 
           GSETTINGS_SCHEMA_DIR=/tmp/destdir/usr/share/glib-2.0/schemas \
           GSETTINGS_BACKEND=memory \
-          meson test -C /tmp/build --suite core --suite cli --suite caldav --print-errorlogs
+          meson test -C /tmp/build --suite core --suite cli --suite caldav --suite data --print-errorlogs
           python3 -m unittest discover -s test/caldav -p test_mock_safety.py
 
   packages:
@@ -630,7 +630,15 @@ jobs:
           fi
           gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
           apk="app/build/outputs/apk/release/app-release.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          cert_info=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk")
+          echo "$cert_info"
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            expected_sha256="9414632c166d804a59581b66f659dd6ef255854cf94e111362c316f56c4fc6ef"
+            if ! grep -Fqi "$expected_sha256" <<< "$cert_info"; then
+              echo "Signed APK certificate SHA-256 does not match expected permanent Planlet release key ($expected_sha256)." >&2
+              exit 1
+            fi
+          fi
           cp "$apk" app/build/outputs/apk/release/Planlet-android.apk
           ls -lh app/build/outputs/apk/release/Planlet-android.apk
 
@@ -655,7 +663,7 @@ jobs:
 
   pages:
     if: needs.prepare.outputs.should_release == 'true'
-    needs: [prepare, tests, packages, security]
+    needs: [prepare, tests, packages, android, security]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

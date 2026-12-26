@@ -354,7 +354,7 @@ public class Services.Store : GLib.Object {
 
             if (alphabetically) {
                 source_projects.sort ((a, b) => {
-                    return ordered == 0 ? b.name.collate (a.name) : a.name.collate (b.name);
+                    return ordered == 0 ? a.name.collate (b.name) : b.name.collate (a.name);
                 });
             } else {
                 source_projects.sort ((a, b) => {

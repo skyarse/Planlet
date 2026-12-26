@@ -78,7 +78,7 @@
         </key>
 
         <key name="projects-ordered" enum="io.github.skyarse.Planlet.projects-ordered">
-            <default>"Descending"</default>
+            <default>"Ascending"</default>
             <summary></summary>
             <description></description>
         </key>
@@ -147,12 +147,6 @@
             <default>false</default>
             <summary>Remember last project in quick add</summary>
             <description>Automatically select the last used project when opening quick add dialog</description>
-        </key>
-
-        <key name="quick-add-close-loses-focus" type="b">
-            <default>true</default>
-            <summary>Close quick add when losing focus</summary>
-            <description>Automatically close the quick add dialog when it loses focus</description>
         </key>
 
         <key name="quick-add-create-more" type="b">
@@ -239,22 +233,10 @@
             <description>Determines which view (inbox, today, scheduled, etc.) is displayed when the application starts</description>
         </key>
 
-        <key name="show-today-completed" type="b">
-            <default>false</default>
-            <summary>Show completed tasks in Today view</summary>
-            <description>Display completed tasks in the Today view alongside pending ones</description>
-        </key>
-
         <key name="slim-mode" type="b">
             <default>true</default>
             <summary>Slim Mode</summary>
             <description>Enable a more compact interface layout with reduced spacing and smaller elements to fit more content on screen</description>
-        </key>
-
-        <key name="description-preview" type="b">
-            <default>true</default>
-            <summary>Show task description preview</summary>
-            <description>Display a preview of task descriptions in the task list</description>
         </key>
 
         <key name="views-order-visible" type="as">

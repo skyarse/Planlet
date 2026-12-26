@@ -220,7 +220,7 @@ public class Layouts.SidebarSourceRow : Gtk.ListBoxRow {
         Objects.Project project1 = ((Layouts.ProjectRow) lbrow).project;
         Objects.Project project2 = ((Layouts.ProjectRow) lbbefore).project;
         int ordered = Services.Settings.get_default ().settings.get_enum ("projects-ordered");
-        return ordered == 0 ? project2.name.collate (project1.name) : project1.name.collate (project2.name);
+        return ordered == 0 ? project1.name.collate (project2.name) : project2.name.collate (project1.name);
     }
 
     private void build_last_drag_and_drop () {

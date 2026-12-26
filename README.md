@@ -5,8 +5,8 @@
 <h1 align="center">Planlet</h1>
 
 <p align="center">
-  A lightweight Linux (<code>x86_64</code>) task manager with local SQLite storage, CalDAV, and Nextcloud sync.<br>
-  A streamlined fork of <a href="https://github.com/alainm23/planify">Planify</a> (GTK 4, libadwaita, Vala, Rust) engineered for lower memory usage, reliable CalDAV sync, and Wayland / KDE Plasma stability.
+  A lightweight Linux (<code>x86_64</code>) and Android task manager with local SQLite/Room storage, CalDAV, and Nextcloud sync.<br>
+  A streamlined fork of <a href="https://github.com/alainm23/planify">Planify</a> (GTK 4, libadwaita, Vala, Rust) with a native Kotlin / Jetpack Compose Android companion, engineered for lower memory usage, reliable CalDAV sync, and Wayland / KDE Plasma stability.
 </p>
 
 <p align="center">
@@ -34,7 +34,8 @@
 | **Wayland & KDE Plasma** | Targets GNOME defaults; narrow-window, theme, and AppImage audio issues | Built on `org.gnome.Platform//50` (GTK 4.22, libadwaita 1.9), adaptive narrow-window layout, draggable sidebar resize handle, click-outside dismissal across all dialogs and alerts, fixed Dark ↔ Dark Blue theme switching, and reliable completion audio in both Flatpak (PulseAudio / PipeWire) and AppImage (`pw-play`/`paplay`) |
 | **Smart natural-language dates** | Primarily English date parsing | Bilingual English & Russian date, time, and recurrence recognition in Quick Add & Date Picker committed on trailing space (with future-only year/time roll-forward, `в HH` / `HH:MM`, Russian spoken numerals, monthly/weekday/yearly recurrence like `"каждое 23 число"`, step-by-step and single-phrase start-date + recurrence composition like `"17 июля "` → `"каждые две недели "` or `"каждые две недели с 17 июля"`, live date replacement without manual clear, and automatic title stripping/capitalization) |
 | **Locales & package size** | Ships dozens of locales and bundled emoji data | Keeps English and Russian (`en` / `ru`) only, with a live in-app language switcher in Preferences |
-| **Linux distribution** | Flatpak via Flathub | Signed Flatpak OSTree repository (auto-updates + full Discover / GNOME Software metadata) and self-updating `x86_64` AppImage (`gh-releases-zsync` for Gear Lever) |
+| **Android companion** | None | Native Kotlin / Jetpack Compose / Room app (`io.github.skyarse.planlet`) with bidirectional CalDAV sync, offline queue, inline subtasks, Kanban board, reminders, recurrence, home-screen widget, JSON backups, Dark Blue theme, and RU/EN localization |
+| **Distribution** | Flatpak via Flathub | Signed Flatpak OSTree repository (auto-updates + full Discover / GNOME Software metadata), self-updating `x86_64` AppImage (`gh-releases-zsync` for Gear Lever), and signed Android APK / F-Droid repository |
 
 ## Screenshots
 
@@ -119,7 +120,7 @@ sha256sum -c SHA256SUMS
 
 ## Build & CI
 
-Automated builds, Rust + Meson test suites, Flatpak / signed OSTree / AppImage packaging, Trivy security scans, and weekly stable patch releases run in [.github/workflows/planlet.yml](.github/workflows/planlet.yml), with scheduled security audits in [.github/workflows/trivy-scheduled.yml](.github/workflows/trivy-scheduled.yml).
+Automated builds, Rust + Meson test suites (including desktop/metainfo/schema validation), Android unit tests and signed APK verification, Flatpak / signed OSTree / AppImage packaging, Trivy security scans, and weekly stable patch releases run in [.github/workflows/planlet.yml](.github/workflows/planlet.yml), with scheduled security audits in [.github/workflows/trivy-scheduled.yml](.github/workflows/trivy-scheduled.yml).
 
 ## License & Attribution
 
