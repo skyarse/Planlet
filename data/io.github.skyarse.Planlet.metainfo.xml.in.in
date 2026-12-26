@@ -28,6 +28,11 @@
   <url type="vcs-browser">https://github.com/skyarse/Planlet</url>
   <launchable type="desktop-id">@appid@.desktop</launchable>
   <releases>
+    <release version="5.4.0" date="2026-12-26" urgency="medium">
+      <description translate="no">
+        <p>Major audit release across desktop and Android: fixed Quick Add manual reminders, section action guards, mouse paste/spellcheck saving, CalDAV section/reminder sync and conflict handling, notification completion sync and stale reminder cancellation, weekly/monthly recurrence bugs, backup restore settings preservation, alphabetical project sort order, sidebar visibility persistence, Android widget clicks and boot rescheduling, Android subtask move/undo/orphan handling, screen rotation state preservation, full RU/EN localization across dates, notifications, and widgets, and hardened CI with APK signature and AppStream/schema validation.</p>
+      </description>
+    </release>
     <release version="5.3.5" date="2026-12-26" urgency="medium">
       <description translate="no">
         <p>Fixed desktop and Android stability and sync issues: Quick Add manual reminders, section action guards, Android CalDAV project ID migration and 412 conflict retries, Android 14-17 home-screen widget clicks, and alarm rescheduling on boot and package update.</p>
