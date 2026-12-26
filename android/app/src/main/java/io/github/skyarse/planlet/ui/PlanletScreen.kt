@@ -1509,24 +1509,24 @@ private fun SwipeableTaskRow(
 
     val currentOnToggle by rememberUpdatedState(onToggle)
     val currentOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    currentOnToggle()
-                    false
-                }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    currentOnSwipeDelete()
-                    false
-                }
-                SwipeToDismissBoxValue.Settled -> false
-            }
-        }
-    )
+    val swipeScope = rememberCoroutineScope()
+    val dismissState = rememberSwipeToDismissBoxState()
 
     SwipeToDismissBox(
         state = dismissState,
+        onDismiss = { direction ->
+            when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    currentOnToggle()
+                    swipeScope.launch { dismissState.reset() }
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    currentOnSwipeDelete()
+                    swipeScope.launch { dismissState.reset() }
+                }
+                SwipeToDismissBoxValue.Settled -> Unit
+            }
+        },
         backgroundContent = {
             val dir = dismissState.dismissDirection
             val bgColor = when (dir) {

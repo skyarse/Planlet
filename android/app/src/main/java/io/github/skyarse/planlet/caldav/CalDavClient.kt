@@ -534,7 +534,7 @@ class CalDavClient(
             builder.header(k, v)
         }
         http.newCall(builder.build()).execute().use { res ->
-            val rawBody = res.body?.string() ?: ""
+            val rawBody = res.body.string()
             return RawHttpResponse(
                 code = res.code,
                 body = rawBody,
