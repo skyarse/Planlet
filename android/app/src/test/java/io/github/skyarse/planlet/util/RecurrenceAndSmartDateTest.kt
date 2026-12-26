@@ -84,6 +84,49 @@ class RecurrenceAndSmartDateTest {
     }
 
     @Test
+    fun advancesHourlyMinutelyAndPositiveByMonthDay() {
+        val zone = ZoneId.of("UTC")
+        val baseMs = LocalDate.of(2026, 12, 15)
+            .atTime(LocalTime.of(23, 0))
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+
+        val hourly = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=HOURLY;INTERVAL=3",
+            currentDueDateIso = "2026-12-15",
+            currentDueEpochMs = baseMs,
+            dueHasTime = true,
+            zone = zone
+        )
+        assertNotNull(hourly)
+        assertEquals("2026-12-16", hourly!!.nextDueDateIso)
+        assertTrue(hourly.requiresTime)
+        assertEquals(LocalTime.of(2, 0), Instant.ofEpochMilli(hourly.nextDueEpochMs).atZone(zone).toLocalTime())
+
+        val minutely = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=MINUTELY;INTERVAL=45",
+            currentDueDateIso = "2026-12-15",
+            currentDueEpochMs = baseMs,
+            dueHasTime = true,
+            zone = zone
+        )
+        assertNotNull(minutely)
+        assertEquals("2026-12-15", minutely!!.nextDueDateIso)
+        assertEquals(LocalTime.of(23, 45), Instant.ofEpochMilli(minutely.nextDueEpochMs).atZone(zone).toLocalTime())
+
+        val byMonthDay = RecurrenceEngine.computeNextOccurrence(
+            rrule = "FREQ=MONTHLY;BYMONTHDAY=31",
+            currentDueDateIso = "2027-01-15",
+            currentDueEpochMs = null,
+            dueHasTime = false,
+            zone = zone
+        )
+        assertNotNull(byMonthDay)
+        assertEquals("2027-02-28", byMonthDay!!.nextDueDateIso)
+    }
+
+    @Test
     fun parsesRussianAndEnglishSmartDates() {
         val today = LocalDate.of(2026, 12, 15) // Tuesday
 

@@ -99,6 +99,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,11 +149,11 @@ fun PlanletScreen(
     val haptics = LocalHapticFeedback.current
     val settings = uiState.settings
 
-    var searchActive by remember { mutableStateOf(false) }
-    var showSettingsScreen by remember { mutableStateOf(false) }
-    var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
-    var creatingTask by remember { mutableStateOf(false) }
-    var creatingTaskSectionId by remember { mutableStateOf<String?>(null) }
+    var searchActive by rememberSaveable { mutableStateOf(false) }
+    var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
+    var editingTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingTask by rememberSaveable { mutableStateOf(false) }
+    var creatingTaskSectionId by rememberSaveable { mutableStateOf<String?>(null) }
     var showCalDavDialog by remember { mutableStateOf(false) }
     var showProjectDialog by remember { mutableStateOf(false) }
     var editingProject by remember { mutableStateOf<ProjectEntity?>(null) }
@@ -175,7 +177,7 @@ fun PlanletScreen(
             val found = uiState.allTasks.firstOrNull { it.id == openTaskIdOnLaunch }
             if (found != null) {
                 showSettingsScreen = false
-                editingTask = found
+                editingTaskId = found.id
                 onConsumedLaunchTask()
             }
         }
@@ -203,6 +205,7 @@ fun PlanletScreen(
             accounts = uiState.accounts,
             projects = uiState.projects,
             viewModel = viewModel,
+            snackbarHostState = snackbarHostState,
             onBack = { showSettingsScreen = false },
             onRequestNotificationPermission = onRequestNotificationPermission,
             onConnectAccountClick = { showCalDavDialog = true },
@@ -282,11 +285,26 @@ fun PlanletScreen(
         }
     }
 
+    fun collectWithSubtasks(root: TaskEntity): List<TaskEntity> {
+        val result = mutableListOf(root)
+        val queue = ArrayDeque<String>()
+        queue.add(root.id)
+        while (queue.isNotEmpty()) {
+            val pid = queue.removeFirst()
+            val children = uiState.allTasks.filter { it.parentId == pid }
+            for (child in children) {
+                result.add(child)
+                queue.add(child.id)
+            }
+        }
+        return result
+    }
+
     fun handleSwipeDelete(task: TaskEntity) {
         if (settings.hapticFeedbackEnabled) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
-        val snapshot = task
+        val snapshotTree = collectWithSubtasks(task)
         viewModel.deleteTask(task.id)
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -296,7 +314,7 @@ fun PlanletScreen(
                 duration = SnackbarDuration.Short
             )
             if (res == SnackbarResult.ActionPerformed) {
-                viewModel.restoreDeletedTask(snapshot)
+                viewModel.restoreDeletedTasks(snapshotTree)
             }
         }
     }
@@ -584,11 +602,12 @@ fun PlanletScreen(
                                 sections = projectSections,
                                 tasks = projectTasks,
                                 settings = settings,
+                                todayIso = uiState.todayIso,
                                 subtasksProvider = { uiState.subtasksOf(it) },
                                 expandedSubtasks = expandedSubtasks,
                                 onToggleSubtasksExpand = { id, next -> expandedSubtasks[id] = next },
                                 onToggleTask = ::handleToggleTask,
-                                onEditTask = { editingTask = it },
+                                onEditTask = { editingTaskId = it.id },
                                 onAddTaskInSection = { secId ->
                                     creatingTaskSectionId = secId
                                     creatingTask = true
@@ -603,6 +622,7 @@ fun PlanletScreen(
                                 sections = projectSections,
                                 tasks = projectTasks,
                                 settings = settings,
+                                todayIso = uiState.todayIso,
                                 isReorderMode = uiState.isReorderMode,
                                 subtasksProvider = { uiState.subtasksOf(it) },
                                 expandedSubtasks = expandedSubtasks,
@@ -613,7 +633,7 @@ fun PlanletScreen(
                                 },
                                 onToggleTask = ::handleToggleTask,
                                 onDeleteTask = ::handleSwipeDelete,
-                                onEditTask = { editingTask = it },
+                                onEditTask = { editingTaskId = it.id },
                                 onAddTaskInSection = { secId ->
                                     creatingTaskSectionId = secId
                                     creatingTask = true
@@ -633,12 +653,14 @@ fun PlanletScreen(
                             tasks = tasks,
                             projectsById = projectsById,
                             settings = settings,
+                            todayIso = uiState.todayIso,
+                            showSubtasks = uiState.destination != NavDestination.Completed,
                             subtasksProvider = { uiState.subtasksOf(it) },
                             expandedSubtasks = expandedSubtasks,
                             onToggleSubtasksExpand = { id, next -> expandedSubtasks[id] = next },
                             onToggleTask = ::handleToggleTask,
                             onDeleteTask = ::handleSwipeDelete,
-                            onEditTask = { editingTask = it }
+                            onEditTask = { editingTaskId = it.id }
                         )
                     }
                 }
@@ -646,7 +668,8 @@ fun PlanletScreen(
         }
     }
 
-    if (creatingTask || editingTask != null) {
+    val liveEdited = editingTaskId?.let { id -> uiState.allTasks.firstOrNull { it.id == id } }
+    if (creatingTask || liveEdited != null) {
         val defaultProj = when (val d = uiState.destination) {
             is NavDestination.Project -> {
                 if (uiState.projects.any { it.id == d.projectId }) d.projectId
@@ -663,8 +686,7 @@ fun PlanletScreen(
             NavDestination.Inbox -> LocalIds.INBOX_PROJECT_ID
             else -> uiState.projects.firstOrNull { !it.isLocal }?.id ?: LocalIds.INBOX_PROJECT_ID
         }
-        val defaultDue = if (uiState.destination == NavDestination.Today) LocalDate.now().toString() else null
-        val liveEdited = editingTask?.let { t -> uiState.allTasks.firstOrNull { it.id == t.id } ?: t }
+        val defaultDue = if (uiState.destination == NavDestination.Today) uiState.todayIso else null
         TaskEditorSheet(
             existingTask = liveEdited,
             defaultProjectId = defaultProj,
@@ -677,7 +699,7 @@ fun PlanletScreen(
             knownLabels = uiState.allKnownLabels(),
             onDismiss = {
                 creatingTask = false
-                editingTask = null
+                editingTaskId = null
                 creatingTaskSectionId = null
             },
             onSave = { task, prevProj -> viewModel.saveTask(task, prevProj) },
@@ -1060,6 +1082,8 @@ private fun FlatTasksView(
     tasks: List<TaskEntity>,
     projectsById: Map<String, ProjectEntity>,
     settings: UserSettings,
+    todayIso: String,
+    showSubtasks: Boolean = true,
     subtasksProvider: (String) -> List<TaskEntity>,
     expandedSubtasks: Map<String, Boolean>,
     onToggleSubtasksExpand: (String, Boolean) -> Unit,
@@ -1082,13 +1106,14 @@ private fun FlatTasksView(
     ) {
         items(tasks, key = { it.id }) { task ->
             val proj = projectsById[task.projectId]
-            val subs = subtasksProvider(task.id)
+            val subs = if (showSubtasks) subtasksProvider(task.id) else emptyList()
             val defaultExpanded = subs.any { !it.checked } || settings.alwaysShowCompletedSubtasks
             val isSubExpanded = expandedSubtasks[task.id] ?: defaultExpanded
             SwipeableTaskRow(
                 task = task,
                 projectLabel = proj?.let { if (it.emoji.isNotBlank()) "${it.emoji} ${it.name}" else it.name },
                 settings = settings,
+                todayIso = todayIso,
                 subtasks = subs,
                 subtasksExpanded = isSubExpanded,
                 onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
@@ -1121,6 +1146,7 @@ private fun ProjectTasksView(
     sections: List<SectionEntity>,
     tasks: List<TaskEntity>,
     settings: UserSettings,
+    todayIso: String,
     isReorderMode: Boolean,
     subtasksProvider: (String) -> List<TaskEntity>,
     expandedSubtasks: Map<String, Boolean>,
@@ -1135,9 +1161,10 @@ private fun ProjectTasksView(
     onDeleteSection: (SectionEntity) -> Unit,
     onReorderTask: (List<String>, String, Boolean) -> Unit
 ) {
-    val unsectioned = tasks.filter { it.sectionId.isNullOrBlank() }
+    val validSectionIds = remember(sections) { sections.map { it.id }.toSet() }
+    val unsectioned = tasks.filter { it.sectionId.isNullOrBlank() || it.sectionId !in validSectionIds }
     val unsectionedIds = remember(unsectioned) { unsectioned.map { it.id } }
-    val bySection = tasks.groupBy { it.sectionId }
+    val bySection = tasks.groupBy { t -> t.sectionId?.takeIf { it in validSectionIds } }
 
     if (tasks.isEmpty() && sections.isEmpty()) {
         EmptyStateView(
@@ -1172,6 +1199,7 @@ private fun ProjectTasksView(
                 task = task,
                 projectLabel = null,
                 settings = settings,
+                todayIso = todayIso,
                 subtasks = subs,
                 subtasksExpanded = isSubExpanded,
                 onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
@@ -1224,6 +1252,7 @@ private fun ProjectTasksView(
                         task = task,
                         projectLabel = null,
                         settings = settings,
+                        todayIso = todayIso,
                         subtasks = subs,
                         subtasksExpanded = isSubExpanded,
                         onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
@@ -1263,6 +1292,7 @@ private fun ProjectKanbanView(
     sections: List<SectionEntity>,
     tasks: List<TaskEntity>,
     settings: UserSettings,
+    todayIso: String,
     subtasksProvider: (String) -> List<TaskEntity>,
     expandedSubtasks: Map<String, Boolean>,
     onToggleSubtasksExpand: (String, Boolean) -> Unit,
@@ -1276,7 +1306,8 @@ private fun ProjectKanbanView(
         add(null to unsectionedTitle)
         sections.forEach { add(it.id to it.name) }
     }
-    val bySection = tasks.groupBy { it.sectionId }
+    val validSectionIds = remember(sections) { sections.map { it.id }.toSet() }
+    val bySection = tasks.groupBy { t -> t.sectionId?.takeIf { it in validSectionIds } }
 
     LazyRow(
         modifier = Modifier.fillMaxSize(),
@@ -1337,6 +1368,7 @@ private fun ProjectKanbanView(
                                     task = task,
                                     projectLabel = null,
                                     settings = settings,
+                                    todayIso = todayIso,
                                     subtasks = subs,
                                     subtasksExpanded = isSubExpanded,
                                     onToggleSubtasksExpand = { onToggleSubtasksExpand(task.id, !isSubExpanded) },
@@ -1441,6 +1473,7 @@ private fun SwipeableTaskRow(
     task: TaskEntity,
     projectLabel: String?,
     settings: UserSettings,
+    todayIso: String,
     subtasks: List<TaskEntity>,
     subtasksExpanded: Boolean = false,
     onToggleSubtasksExpand: () -> Unit = {},
@@ -1459,6 +1492,7 @@ private fun SwipeableTaskRow(
             task = task,
             projectLabel = projectLabel,
             settings = settings,
+            todayIso = todayIso,
             subtasks = subtasks,
             subtasksExpanded = subtasksExpanded,
             onToggleSubtasksExpand = onToggleSubtasksExpand,
@@ -1473,15 +1507,17 @@ private fun SwipeableTaskRow(
         return
     }
 
+    val currentOnToggle by rememberUpdatedState(onToggle)
+    val currentOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             when (value) {
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    onToggle()
+                    currentOnToggle()
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
-                    onSwipeDelete()
+                    currentOnSwipeDelete()
                     false
                 }
                 SwipeToDismissBoxValue.Settled -> false
@@ -1519,6 +1555,7 @@ private fun SwipeableTaskRow(
             task = task,
             projectLabel = projectLabel,
             settings = settings,
+            todayIso = todayIso,
             subtasks = subtasks,
             subtasksExpanded = subtasksExpanded,
             onToggleSubtasksExpand = onToggleSubtasksExpand,
@@ -1534,6 +1571,7 @@ private fun TaskRowCard(
     task: TaskEntity,
     projectLabel: String?,
     settings: UserSettings,
+    todayIso: String = LocalDate.now().toString(),
     subtasks: List<TaskEntity>,
     subtasksExpanded: Boolean = false,
     onToggleSubtasksExpand: () -> Unit = {},
@@ -1554,7 +1592,6 @@ private fun TaskRowCard(
         VtodoCodec.PRIORITY_3 -> PlanletColors.Priority3
         else -> MaterialTheme.colorScheme.outline
     }
-    val todayIso = remember { LocalDate.now().toString() }
     val timeFmt = remember(settings.use24HourClock) {
         DateTimeFormatter.ofPattern(if (settings.use24HourClock) "HH:mm" else "h:mm a")
             .withZone(ZoneId.systemDefault())

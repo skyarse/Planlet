@@ -1,11 +1,7 @@
 package io.github.skyarse.planlet
 
 import android.Manifest
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -35,12 +31,13 @@ import io.github.skyarse.planlet.notifications.ReminderScheduler
 import io.github.skyarse.planlet.ui.PlanletScreen
 import io.github.skyarse.planlet.ui.PlanletTheme
 import io.github.skyarse.planlet.ui.PlanletViewModel
+import io.github.skyarse.planlet.util.LocaleHelper
 import io.github.skyarse.planlet.widget.PlanletWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val viewModel: PlanletViewModel by viewModels()
@@ -50,7 +47,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        consumeIntent(intent)
+        if (savedInstanceState == null) {
+            consumeIntent(intent)
+        }
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -87,14 +86,16 @@ class MainActivity : ComponentActivity() {
                         try {
                             val json = viewModel.exportBackupJson()
                             withContext(Dispatchers.IO) {
-                                contentResolver.openOutputStream(uri)?.use { out ->
+                                val stream = contentResolver.openOutputStream(uri)
+                                    ?: throw IOException("Unable to open output stream")
+                                stream.use { out ->
                                     out.write(json.toByteArray(Charsets.UTF_8))
                                 }
                             }
-                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            val res = LocaleHelper.localizeContext(this@MainActivity, uiState.settings.language)
                             statusMessage = res.getString(R.string.backup_exported_toast)
                         } catch (e: Exception) {
-                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            val res = LocaleHelper.localizeContext(this@MainActivity, uiState.settings.language)
                             statusMessage = res.getString(R.string.backup_error_toast, e.message ?: "I/O")
                         }
                     }
@@ -108,14 +109,15 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         try {
                             val json = withContext(Dispatchers.IO) {
-                                contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                                    ?: ""
+                                val stream = contentResolver.openInputStream(uri)
+                                    ?: throw IOException("Unable to open input stream")
+                                stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                             }
                             val importedCount = viewModel.importBackupJson(json)
-                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            val res = LocaleHelper.localizeContext(this@MainActivity, uiState.settings.language)
                             statusMessage = res.getString(R.string.backup_imported_toast, importedCount)
                         } catch (e: Exception) {
-                            val res = applyLanguage(this@MainActivity, uiState.settings.language)
+                            val res = LocaleHelper.localizeContext(this@MainActivity, uiState.settings.language)
                             statusMessage = res.getString(R.string.backup_error_toast, e.message ?: "JSON")
                         }
                     }
@@ -154,8 +156,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshCurrentDate()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         consumeIntent(intent)
     }
 
@@ -164,9 +172,11 @@ class MainActivity : ComponentActivity() {
         val taskId = intent.getStringExtra(ReminderScheduler.EXTRA_TASK_ID)
         if (!taskId.isNullOrBlank()) {
             pendingTaskIdState.value = taskId
+            intent.removeExtra(ReminderScheduler.EXTRA_TASK_ID)
         }
         if (intent.getBooleanExtra(PlanletWidgetProvider.EXTRA_QUICK_ADD, false)) {
             pendingQuickAddState.value = true
+            intent.removeExtra(PlanletWidgetProvider.EXTRA_QUICK_ADD)
         }
     }
 }
@@ -177,10 +187,11 @@ private fun LocalizedContent(
     content: @Composable () -> Unit
 ) {
     val baseContext = LocalContext.current
-    val localizedContext = remember(baseContext, language) {
-        applyLanguage(baseContext, language)
+    val baseConfig = LocalConfiguration.current
+    val localizedContext = remember(baseContext, baseConfig, language) {
+        LocaleHelper.localizeContext(baseContext, language)
     }
-    val localizedConfig = remember(localizedContext) {
+    val localizedConfig = remember(localizedContext, baseConfig) {
         localizedContext.resources.configuration
     }
     CompositionLocalProvider(
@@ -188,18 +199,4 @@ private fun LocalizedContent(
         LocalConfiguration provides localizedConfig,
         content = content
     )
-}
-
-private fun applyLanguage(context: Context, language: AppLanguage): Context {
-    val targetLocale = when (language) {
-        AppLanguage.SYSTEM -> return context
-        AppLanguage.ENGLISH -> Locale.ENGLISH
-        AppLanguage.RUSSIAN -> Locale("ru")
-    }
-    val config = Configuration(context.resources.configuration)
-    config.setLocale(targetLocale)
-    val resContext = context.createConfigurationContext(config)
-    return object : ContextWrapper(context) {
-        override fun getResources(): Resources = resContext.resources
-    }
 }

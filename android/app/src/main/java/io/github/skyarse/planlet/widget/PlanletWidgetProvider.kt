@@ -13,6 +13,7 @@ import io.github.skyarse.planlet.MainActivity
 import io.github.skyarse.planlet.PlanletApp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.UserSettings
+import io.github.skyarse.planlet.util.LocaleHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
@@ -47,18 +48,23 @@ class PlanletWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun resolveHeaderTitle(context: Context): String {
-            val app = context.applicationContext as? PlanletApp ?: return context.getString(R.string.widget_title_today)
+        private fun localizedContext(context: Context): Context {
+            val app = context.applicationContext as? PlanletApp ?: return context
+            return LocaleHelper.localizeContext(context, app.preferences.settings.value.language)
+        }
+
+        private fun resolveHeaderTitle(context: Context, locCtx: Context): String {
+            val app = context.applicationContext as? PlanletApp ?: return locCtx.getString(R.string.widget_title_today)
             return when (val filter = app.preferences.settings.value.widgetFilter) {
-                UserSettings.WIDGET_FILTER_TODAY -> context.getString(R.string.widget_title_today)
-                UserSettings.WIDGET_FILTER_ALL -> "${context.getString(R.string.app_name)} · ${context.getString(R.string.nav_all_tasks)}"
+                UserSettings.WIDGET_FILTER_TODAY -> locCtx.getString(R.string.widget_title_today)
+                UserSettings.WIDGET_FILTER_ALL -> "${locCtx.getString(R.string.app_name)} · ${locCtx.getString(R.string.nav_all_tasks)}"
                 else -> {
                     val project = runBlocking(Dispatchers.IO) { app.database.dao().getProject(filter) }
                     if (project != null) {
                         val prefix = if (project.emoji.isNotBlank()) "${project.emoji} " else ""
                         "$prefix${project.name}"
                     } else {
-                        context.getString(R.string.widget_title_today)
+                        locCtx.getString(R.string.widget_title_today)
                     }
                 }
             }
@@ -69,8 +75,10 @@ class PlanletWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int
         ) {
+            val locCtx = localizedContext(context)
             val views = RemoteViews(context.packageName, R.layout.widget_planlet)
-            views.setTextViewText(R.id.widget_title, resolveHeaderTitle(context))
+            views.setTextViewText(R.id.widget_title, resolveHeaderTitle(context, locCtx))
+            views.setTextViewText(R.id.widget_empty, locCtx.getString(R.string.empty_tasks_title))
 
             val serviceIntent = Intent(context, PlanletWidgetService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)

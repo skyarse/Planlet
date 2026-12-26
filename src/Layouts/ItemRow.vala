@@ -1179,10 +1179,12 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         signals_map[content_controller_key.key_released.connect ((keyval, keycode, state) => {
             if (keyval == Gdk.Key.Escape) {
                 edit = false;
-            } else {
-                update_content_description ();
             }
         })] = content_controller_key;
+
+        signals_map[content_textview.text_changed.connect (() => {
+            update_content_description ();
+        })] = content_textview;
 
         content_entry_revealer.child = content_textview;
     }
@@ -1210,21 +1212,30 @@ public class Layouts.ItemRow : Layouts.ItemBase {
     }
 
     private void update_content_description () {
-        if (content_textview != null && item.content != content_textview.buffer.text) {
-            item.content = content_textview.buffer.text;
-            item.item_type = item.content.has_prefix ("* ") ? ItemType.NOTE : ItemType.TASK;
-            content_label.label = MarkdownProcessor.get_default ().markup_string (item.content);
-            content_label.tooltip_text = item.content.strip ();
-            content_label.update_property (Gtk.AccessibleProperty.LABEL, item.content, -1);
-            _verify_item_type ();
-            item.update_async_timeout (update_id);
-            return;
+        bool updated = false;
+        if (content_textview != null) {
+            string new_content = content_textview.get_text ();
+            if (item.content != new_content) {
+                item.content = new_content;
+                item.item_type = item.content.has_prefix ("* ") ? ItemType.NOTE : ItemType.TASK;
+                content_label.label = MarkdownProcessor.get_default ().markup_string (item.content);
+                content_label.tooltip_text = item.content.strip ();
+                content_label.update_property (Gtk.AccessibleProperty.LABEL, item.content, -1);
+                _verify_item_type ();
+                updated = true;
+            }
         }
 
-        if (markdown_editor != null && item.description != markdown_editor.get_text ().chomp ()) {
-            item.description = markdown_editor.get_text ().chomp ();
+        if (markdown_editor != null) {
+            string new_description = markdown_editor.get_text ().chomp ();
+            if (item.description != new_description) {
+                item.description = new_description;
+                updated = true;
+            }
+        }
+
+        if (updated) {
             item.update_async_timeout (update_id);
-            return;
         }
     }
 
@@ -1247,7 +1258,7 @@ public class Layouts.ItemRow : Layouts.ItemBase {
         content_label.label = MarkdownProcessor.get_default ().markup_string (item.content);
         content_label.tooltip_text = item.content;
         content_label.update_property (Gtk.AccessibleProperty.LABEL, item.content, -1);
-        if (content_textview != null) {
+        if (content_textview != null && content_textview.get_text () != item.content) {
             content_textview.set_text (item.content);
         }
 
@@ -1931,7 +1942,7 @@ public class Layouts.ItemRow : Layouts.ItemBase {
 
     public void update_content (string content = "") {
         if (content_textview != null) {
-            content_textview.buffer.text = content;
+            content_textview.set_text (content);
         }
     }
 

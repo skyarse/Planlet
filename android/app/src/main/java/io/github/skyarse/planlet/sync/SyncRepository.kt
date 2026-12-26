@@ -85,20 +85,39 @@ class SyncRepository(
         password: String
     ): Result<AccountEntity> = withContext(Dispatchers.IO) {
         runCatching {
-            val client = CalDavClient(serverUrl, username.trim(), password)
+            val cleanUsername = username.trim()
+            val client = CalDavClient(serverUrl, cleanUsername, password)
             val discovered = client.discover()
-            val accountId = "caldav_${UUID.randomUUID()}"
-            val account = AccountEntity(
-                id = accountId,
-                serverUrl = discovered.resolvedServerUrl,
-                calendarHomeUrl = discovered.calendarHomeUrl,
-                username = username.trim(),
-                displayName = discovered.displayName.ifBlank { username.trim() }
-            )
-            credentials.savePassword(accountId, password)
-            dao.upsertAccount(account)
-            syncAccountInternal(account)
-            dao.getAccount(accountId) ?: account
+            val discoveredHomeCanon = DavXml.canonicalizeUrl(discovered.calendarHomeUrl, trailingSlash = true)
+            syncMutex.withLock {
+                val existing = dao.getAccounts().firstOrNull { acc ->
+                    DavXml.canonicalizeUrl(acc.calendarHomeUrl, trailingSlash = true) == discoveredHomeCanon &&
+                        acc.username.equals(cleanUsername, ignoreCase = true)
+                }
+                val isNew = existing == null
+                val accountId = existing?.id ?: "caldav_${UUID.randomUUID()}"
+                val account = AccountEntity(
+                    id = accountId,
+                    serverUrl = discovered.resolvedServerUrl,
+                    calendarHomeUrl = discovered.calendarHomeUrl,
+                    username = cleanUsername,
+                    displayName = discovered.displayName.ifBlank { cleanUsername }
+                )
+                credentials.savePassword(accountId, password)
+                dao.upsertAccount(account)
+                try {
+                    syncAccountInternal(account)
+                } catch (e: Exception) {
+                    if (isNew) {
+                        dao.deleteAccountCascade(accountId)
+                        credentials.removePassword(accountId)
+                    }
+                    throw e
+                }
+                reminderScheduler.rescheduleAll(dao)
+                PlanletWidgetProvider.notifyDataChanged(context)
+                dao.getAccount(accountId) ?: account
+            }
         }
     }
 
@@ -272,6 +291,17 @@ class SyncRepository(
             dao.upsertTask(updatedTask.copy(icalUrl = "", etag = "", pendingSync = false))
             SyncWorker.enqueueImmediateSync(context)
         }
+        if (previousProjectId != null && previousProjectId != updatedTask.projectId) {
+            val subtasks = dao.getSubtasks(updatedTask.id)
+            for (sub in subtasks) {
+                if (sub.projectId != updatedTask.projectId) {
+                    saveTask(
+                        task = sub.copy(projectId = updatedTask.projectId, sectionId = null),
+                        previousProjectId = sub.projectId
+                    )
+                }
+            }
+        }
         PlanletWidgetProvider.notifyDataChanged(context)
         updatedTask
     }
@@ -292,6 +322,7 @@ class SyncRepository(
                     completedAtEpochMs = null,
                     dueDateIso = advance.nextDueDateIso,
                     dueEpochMs = advance.nextDueEpochMs,
+                    dueHasTime = existing.dueHasTime || advance.requiresTime,
                     rrule = advance.updatedRrule
                 )
                 val saved = saveTask(rolled, existing.projectId)
@@ -331,9 +362,13 @@ class SyncRepository(
         }
     }
 
-    suspend fun restoreDeletedTask(task: TaskEntity) = withContext(Dispatchers.IO) {
-        dao.deletePendingOpsForEntity(task.id, PendingOpType.DELETE_TASK)
-        saveTask(task.copy(icalUrl = "", etag = ""), null)
+    suspend fun restoreDeletedTask(task: TaskEntity) = restoreDeletedTasks(listOf(task))
+
+    suspend fun restoreDeletedTasks(tasks: List<TaskEntity>) = withContext(Dispatchers.IO) {
+        for (task in tasks) {
+            dao.deletePendingOpsForEntity(task.id, PendingOpType.DELETE_TASK)
+            saveTask(task.copy(icalUrl = "", etag = ""), null)
+        }
     }
 
     suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
@@ -829,6 +864,7 @@ class SyncRepository(
         for (localSection in existingSections) {
             if (localSection.icalUrl.isBlank()) continue
             if (DavXml.canonicalizeUrl(localSection.icalUrl) !in remoteByCanon) {
+                dao.clearSectionForTasks(localSection.id)
                 dao.deleteSectionById(localSection.id)
             }
         }
@@ -916,6 +952,7 @@ class SyncRepository(
         }
         val section = dao.getSectionByIcalUrl(url)
         if (section != null) {
+            dao.clearSectionForTasks(section.id)
             dao.deleteSectionById(section.id)
         }
     }

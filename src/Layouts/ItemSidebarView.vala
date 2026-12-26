@@ -256,9 +256,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
             Services.EventBus.get_default ().close_item ();
         });
 
-        var content_controller_key = new Gtk.EventControllerKey ();
-        content_textview.add_controller (content_controller_key);
-        content_controller_key.key_released.connect ((keyval, keycode, state) => {
+        content_textview.text_changed.connect (() => {
             update_content_description ();
         });
 
@@ -291,9 +289,7 @@ public class Layouts.ItemSidebarView : Adw.Bin {
         });
 
         reminder_button.reminder_added.connect ((reminder) => {
-            reminder.item_id = item.id;
-            reminder.id = Util.get_default ().generate_id (reminder);
-            item.add_reminder_if_not_exists (reminder);
+            item.add_reminder (reminder);
         });
 
         status_button.changed.connect ((active) => {
@@ -330,12 +326,17 @@ public class Layouts.ItemSidebarView : Adw.Bin {
     }
 
     private void update_content_description () {
-        if (item.content != content_textview.get_text () ||
-            item.description != markdown_editor.get_text ().chomp ()) {
-            item.content = content_textview.get_text ();
+        if (item == null) {
+            return;
+        }
+
+        string new_content = content_textview.get_text ();
+        string new_description = markdown_editor != null ? markdown_editor.get_text ().chomp () : item.description;
+        if (item.content != new_content || item.description != new_description) {
+            item.content = new_content;
             item.item_type = item.content.has_prefix ("* ") ? ItemType.NOTE : ItemType.TASK;
             use_note_item.active = item.item_type == ItemType.NOTE;
-            item.description = markdown_editor.get_text ().chomp ();
+            item.description = new_description;
             item.update_async_timeout (update_id);
         }
     }

@@ -7,6 +7,7 @@ import io.github.skyarse.planlet.data.SectionEntity
 import io.github.skyarse.planlet.data.TaskEntity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.util.UUID
 
 data class BackupPayload(
@@ -154,6 +155,8 @@ object BackupManager {
             val mappedProj = projectIdMap[obj.optString("projectId")] ?: LocalIds.INBOX_PROJECT_ID
             val mappedSec = obj.optString("sectionId").takeIf { it.isNotBlank() && it != "null" }?.let { sectionIdMap[it] }
             val mappedParent = obj.optString("parentId").takeIf { it.isNotBlank() && it != "null" }?.let { taskIdMap[it] }
+            val rawDueDateIso = obj.optString("dueDateIso").takeIf { it.isNotBlank() && it != "null" }
+            val validDueDateIso = rawDueDateIso?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
             tasks.add(
                 TaskEntity(
                     id = newId,
@@ -162,9 +165,9 @@ object BackupManager {
                     parentId = mappedParent,
                     title = obj.optString("title", ""),
                     description = obj.optString("description", ""),
-                    dueDateIso = obj.optString("dueDateIso").takeIf { it.isNotBlank() && it != "null" },
-                    dueEpochMs = if (obj.isNull("dueEpochMs")) null else obj.optLong("dueEpochMs"),
-                    dueHasTime = obj.optBoolean("dueHasTime", false),
+                    dueDateIso = validDueDateIso,
+                    dueEpochMs = if (validDueDateIso == null || obj.isNull("dueEpochMs")) null else obj.optLong("dueEpochMs"),
+                    dueHasTime = validDueDateIso != null && obj.optBoolean("dueHasTime", false),
                     priority = obj.optInt("priority", VtodoCodec.PRIORITY_4),
                     checked = obj.optBoolean("checked", false),
                     completedAtEpochMs = if (obj.isNull("completedAtEpochMs")) null else obj.optLong("completedAtEpochMs"),

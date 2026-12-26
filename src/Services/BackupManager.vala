@@ -568,10 +568,13 @@ public class Services.BackupManager : Object {
             return;
         }
 
-        // Apply settings only after the restored database committed cleanly.
-        Services.Settings.get_default ().reset_settings ();
-        Services.Settings.get_default ().settings.set_string ("local-inbox-project-id", backup.local_inbox_project_id);
-        Services.Settings.get_default ().settings.set_string ("dated-pages-project-id", backup.dated_pages_project_id);
+        // Reset only database-ID-bound settings so user preferences (theme, language, backup folders, etc.) stay intact.
+        var gsettings = Services.Settings.get_default ().settings;
+        gsettings.reset ("home-view");
+        gsettings.reset ("quick-add-project-selected");
+        gsettings.reset ("quick-add-section-selected");
+        gsettings.set_string ("local-inbox-project-id", backup.local_inbox_project_id);
+        gsettings.set_string ("dated-pages-project-id", backup.dated_pages_project_id);
 
         if (has_snapshot) {
             FileUtils.unlink (rollback_path);

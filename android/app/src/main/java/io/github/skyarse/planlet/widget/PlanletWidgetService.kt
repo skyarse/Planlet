@@ -12,6 +12,7 @@ import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.TaskEntity
 import io.github.skyarse.planlet.data.UserSettings
 import io.github.skyarse.planlet.notifications.ReminderScheduler
+import io.github.skyarse.planlet.util.LocaleHelper
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -26,7 +27,6 @@ private class PlanletWidgetFactory(
     private val context: Context
 ) : RemoteViewsService.RemoteViewsFactory {
     private var items: List<TaskEntity> = emptyList()
-    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
     override fun onCreate() {}
 
@@ -60,12 +60,34 @@ private class PlanletWidgetFactory(
         val task = items.getOrNull(position) ?: return views
         views.setTextViewText(R.id.widget_item_title, task.title)
 
+        val app = context.applicationContext as PlanletApp
+        val settings = app.preferences.settings.value
+        val zone = ZoneId.systemDefault()
+        val locale = LocaleHelper.localeFor(settings.language)
+        val locCtx = LocaleHelper.localizeContext(context, settings.language)
+
         val metaParts = mutableListOf<String>()
         if (!task.dueDateIso.isNullOrBlank()) {
+            val today = LocalDate.now(zone)
+            val dateLabel = runCatching { LocalDate.parse(task.dueDateIso) }.getOrNull()?.let { d ->
+                when (d) {
+                    today -> locCtx.getString(R.string.date_today)
+                    today.plusDays(1) -> locCtx.getString(R.string.date_tomorrow)
+                    today.minusDays(1) -> locCtx.getString(R.string.date_yesterday)
+                    else -> {
+                        val pattern = if (d.year == today.year) "d MMM" else "d MMM yyyy"
+                        d.format(DateTimeFormatter.ofPattern(pattern, locale))
+                    }
+                }
+            } ?: task.dueDateIso
             val timeSuffix = if (task.dueHasTime && task.dueEpochMs != null) {
+                val timeFmt = DateTimeFormatter.ofPattern(
+                    if (settings.use24HourClock) "HH:mm" else "h:mm a",
+                    locale
+                ).withZone(zone)
                 " " + timeFmt.format(Instant.ofEpochMilli(task.dueEpochMs))
             } else ""
-            metaParts.add(task.dueDateIso + timeSuffix)
+            metaParts.add(dateLabel + timeSuffix)
         }
         val labels = task.labelsList()
         if (labels.isNotEmpty()) {

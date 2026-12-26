@@ -52,6 +52,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +106,7 @@ fun SettingsScreen(
     accounts: List<AccountEntity>,
     projects: List<ProjectEntity>,
     viewModel: PlanletViewModel,
+    snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onConnectAccountClick: () -> Unit,
@@ -110,7 +114,7 @@ fun SettingsScreen(
     onImportBackup: () -> Unit,
     onDataCleared: () -> Unit = {}
 ) {
-    var currentPage by remember { mutableStateOf(SettingsPage.ROOT) }
+    var currentPage by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     var showClearDataConfirm by remember { mutableStateOf(false) }
 
     BackHandler(enabled = currentPage != SettingsPage.ROOT) {
@@ -129,6 +133,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 navigationIcon = {

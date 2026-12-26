@@ -977,6 +977,8 @@ public class Util : GLib.Object {
 
             if (response.status) {
                 yield add_final_duplicate_item (new_item, item, notify);
+            } else {
+                item.sensitive = true;
             }
         }
     }
@@ -1213,6 +1215,9 @@ public class Util : GLib.Object {
         if (new_section.project.source_type == SourceType.LOCAL) {
             new_section.id = Util.get_default ().generate_id (new_section);
             yield insert_duplicate_section (new_section, section, notify);
+        } else {
+            section.loading = false;
+            section.sensitive = true;
         }
     }
 

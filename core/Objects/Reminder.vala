@@ -183,9 +183,14 @@ public class Objects.Reminder : Objects.BaseObject {
         return generator.to_data (null);
     }
 
-    public void delete () {
+    public void delete (bool sync_remote = true) {
+        var parent_item = item;
         Services.Store.instance ().delete_reminder (this);
         loading = false;
+        if (sync_remote && parent_item != null && parent_item.project != null &&
+            parent_item.project.source_type == SourceType.CALDAV && !parent_item.project.is_deck) {
+            parent_item.update_async ();
+        }
     }
 
     public Objects.Reminder duplicate () {

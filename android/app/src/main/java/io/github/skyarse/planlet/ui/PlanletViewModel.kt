@@ -71,23 +71,27 @@ data class PlanletUiState(
     val labelCounts: Map<String, Int> = emptyMap(),
     val syncState: SyncState = SyncState(),
     val pendingOpsCount: Int = 0,
-    val settings: UserSettings = UserSettings()
+    val settings: UserSettings = UserSettings(),
+    val todayIso: String = LocalDate.now().toString()
 ) {
     fun allKnownLabels(): List<String> = labelCounts.keys.sortedBy { it.lowercase() }
 
     fun subtasksOf(parentId: String): List<TaskEntity> =
         allTasks.filter { it.parentId == parentId }
 
-    fun labelsInProject(projectId: String): List<String> =
-        allTasks
-            .filter { !it.checked && it.projectId == projectId && it.parentId.isNullOrBlank() }
+    fun labelsInProject(projectId: String): List<String> {
+        val allTaskIds = allTasks.map { it.id }.toSet()
+        return allTasks
+            .filter { !it.checked && it.projectId == projectId && (it.parentId.isNullOrBlank() || it.parentId !in allTaskIds) }
             .flatMap { it.labelsList() }
             .distinct()
             .sortedBy { it.lowercase() }
+    }
 
-    fun visibleTopLevelTasks(todayIso: String = LocalDate.now().toString()): List<TaskEntity> {
+    fun visibleTopLevelTasks(todayIso: String = this.todayIso): List<TaskEntity> {
         val q = searchQuery.trim().lowercase()
-        val base = allTasks.filter { it.parentId.isNullOrBlank() }
+        val allTaskIds = allTasks.map { it.id }.toSet()
+        val base = allTasks.filter { it.parentId.isNullOrBlank() || it.parentId !in allTaskIds }
         val filtered = when (val dest = destination) {
             NavDestination.Inbox -> base.filter { !it.checked && it.projectId == LocalIds.INBOX_PROJECT_ID }
             NavDestination.Today -> base.filter { !it.checked && !it.dueDateIso.isNullOrBlank() && it.dueDateIso <= todayIso }
@@ -162,6 +166,14 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     private val _controls = MutableStateFlow(
         ViewControls(destination = destinationFromHomeKey(prefs.settings.value.homeViewKey))
     )
+    private val _todayIso = MutableStateFlow(LocalDate.now().toString())
+
+    fun refreshCurrentDate() {
+        val nowIso = LocalDate.now().toString()
+        if (_todayIso.value != nowIso) {
+            _todayIso.value = nowIso
+        }
+    }
 
     private fun destinationFromHomeKey(key: String): NavDestination = when {
         key == HomeViewKeys.INBOX -> NavDestination.Inbox
@@ -185,7 +197,8 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         repo.tasks,
         repo.syncState,
         repo.pendingOpsCount,
-        prefs.settings
+        prefs.settings,
+        _todayIso
     ) { arr ->
         val controls = arr[0] as ViewControls
         @Suppress("UNCHECKED_CAST")
@@ -199,6 +212,7 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         val syncState = arr[5] as SyncState
         val pendingCount = arr[6] as Int
         val settings = arr[7] as UserSettings
+        val todayIso = arr[8] as String
 
         val projects = if (settings.projectsSortAlpha) {
             val comparator = if (settings.projectsSortAscending) {
@@ -211,8 +225,8 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
             rawProjects
         }
 
-        val todayIso = LocalDate.now().toString()
-        val topLevel = tasks.filter { it.parentId.isNullOrBlank() }
+        val allTaskIds = tasks.map { it.id }.toSet()
+        val topLevel = tasks.filter { it.parentId.isNullOrBlank() || it.parentId !in allTaskIds }
         val activeTopLevel = topLevel.filter { !it.checked }
         // Match desktop Planlet: project sidebar counts and Completed include subtasks
         val projectCounts = tasks.filter { !it.checked }.groupingBy { it.projectId }.eachCount()
@@ -261,7 +275,8 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
             labelCounts = labelCounts,
             syncState = syncState,
             pendingOpsCount = pendingCount,
-            settings = settings
+            settings = settings,
+            todayIso = todayIso
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlanletUiState())
 
@@ -380,6 +395,12 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun restoreDeletedTasks(tasks: List<TaskEntity>) {
+        viewModelScope.launch {
+            repo.restoreDeletedTasks(tasks)
+        }
+    }
+
     fun addSubtask(parent: TaskEntity, title: String) {
         val clean = title.trim()
         if (clean.isEmpty()) return
@@ -467,10 +488,16 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     fun setShowOverdueIndicator(enabled: Boolean) = prefs.setShowOverdueIndicator(enabled)
     fun setFiltersListView(enabled: Boolean) = prefs.setFiltersListView(enabled)
     fun setVisibleFilters(filters: List<String>) = prefs.setVisibleFilters(filters)
-    fun setLanguage(language: AppLanguage) = prefs.setLanguage(language)
+    fun setLanguage(language: AppLanguage) {
+        prefs.setLanguage(language)
+        PlanletWidgetProvider.notifyDataChanged(app)
+    }
 
     fun setHomeViewKey(key: String) = prefs.setHomeViewKey(key)
-    fun setUse24HourClock(use24h: Boolean) = prefs.setUse24HourClock(use24h)
+    fun setUse24HourClock(use24h: Boolean) {
+        prefs.setUse24HourClock(use24h)
+        PlanletWidgetProvider.notifyDataChanged(app)
+    }
     fun setStartOfWeek(isoDay: Int) = prefs.setStartOfWeek(isoDay)
     fun setDatedPagesProjectId(projectId: String) = prefs.setDatedPagesProjectId(projectId)
     fun setDefaultPriority(priority: Int) = prefs.setDefaultPriority(priority)
@@ -491,6 +518,7 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         prefs.setNotificationsEnabled(enabled)
         viewModelScope.launch {
             if (enabled) app.reminderScheduler.rescheduleAll(app.database.dao())
+            else app.reminderScheduler.cancelAll(app.database.dao())
         }
     }
 

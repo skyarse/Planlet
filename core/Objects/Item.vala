@@ -874,10 +874,10 @@ public class Objects.Item : Objects.BaseObject {
             if (existing.reminder_type == ReminderType.ABSOLUTE &&
                 existing.datetime != null &&
                 !server_datetimes.contains (existing.datetime.to_string ())) {
-                existing.delete ();
+                existing.delete (false);
             } else if (existing.reminder_type == ReminderType.RELATIVE &&
                        !server_relative_offsets.contains (existing.mm_offset)) {
-                existing.delete ();
+                existing.delete (false);
             }
         }
     }
@@ -2241,12 +2241,14 @@ public class Objects.Item : Objects.BaseObject {
                     move_deck.begin (old_section, (obj, res) => {
                         move_deck.end (res);
                         loading = false;
+                        sensitive = true;
                     });
                 } else {
                     // Different board: create on new, delete from old
                     move_deck_cross_board.begin (project, _section_id, notify, (obj, res) => {
                         move_deck_cross_board.end (res);
                         loading = false;
+                        sensitive = true;
                     });
                 }
             } else {
@@ -2259,11 +2261,22 @@ public class Objects.Item : Objects.BaseObject {
         var offline_q = Services.CalDAV.OfflineQueue.get_default ();
         string base_vtodo = calendar_data;
         string base_etag = etag;
+        string old_project_id = this.project_id;
+        string old_section_id = this.section_id;
+        string old_parent_id = this.parent_id;
+        bool same_project = (project.id == old_project_id);
+
         if (offline_q.is_offline) {
-            offline_q.enqueue_move (this, project.id, base_vtodo, base_etag);
-            enqueue_move_subitems_offline (this, project.id, offline_q);
+            if (!same_project) {
+                offline_q.enqueue_move (this, project.id, base_vtodo, base_etag);
+                enqueue_move_subitems_offline (this, project.id, offline_q);
+            }
             _move (project.id, _section_id, notify);
+            if (same_project && (old_parent_id != "" || old_section_id != _section_id)) {
+                offline_q.enqueue_update (this, base_vtodo, base_etag, false);
+            }
             loading = false;
+            sensitive = true;
             show_item = true;
             return;
         }
@@ -2271,34 +2284,48 @@ public class Objects.Item : Objects.BaseObject {
         var caldav_client = Services.CalDAV.Core.get_default ().get_client (project.source);
 
         try {
-            var response = yield caldav_client.move_item (this, project);
-
-            if (!response.status) {
-                if (Services.CalDAV.OfflineQueue.is_network_error (response.error_code, response.error)) {
-                    offline_q.mark_offline ();
-                    offline_q.enqueue_move (this, project.id, base_vtodo, base_etag);
-                    enqueue_move_subitems_offline (this, project.id, offline_q);
-                    _move (project.id, _section_id, notify);
-                    loading = false;
-                    show_item = true;
-                    return;
-                }
-                throw new IOError.FAILED (response.error);
-            }
-
-            string old_parent_id = this.parent_id;
-            if (old_parent_id != "") {
-                parent_id = "";
-                response = yield caldav_client.add_item (this, true);
+            if (!same_project) {
+                var response = yield caldav_client.move_item (this, project);
 
                 if (!response.status) {
+                    if (Services.CalDAV.OfflineQueue.is_network_error (response.error_code, response.error)) {
+                        offline_q.mark_offline ();
+                        offline_q.enqueue_move (this, project.id, base_vtodo, base_etag);
+                        enqueue_move_subitems_offline (this, project.id, offline_q);
+                        _move (project.id, _section_id, notify);
+                        loading = false;
+                        sensitive = true;
+                        show_item = true;
+                        return;
+                    }
                     throw new IOError.FAILED (response.error);
                 }
-
-                Services.EventBus.get_default ().item_moved (this, project_id, section_id, old_parent_id);
             }
 
-            yield move_all_subitems_caldav (this, project, caldav_client);
+            if (old_parent_id != "" || old_section_id != _section_id) {
+                this.parent_id = "";
+                this.section_id = _section_id;
+                var put_response = yield caldav_client.add_item (this, true);
+                this.parent_id = old_parent_id;
+                this.section_id = old_section_id;
+
+                if (!put_response.status) {
+                    if (same_project && Services.CalDAV.OfflineQueue.is_network_error (put_response.error_code, put_response.error)) {
+                        offline_q.mark_offline ();
+                        _move (project.id, _section_id, notify);
+                        offline_q.enqueue_update (this, base_vtodo, base_etag, false);
+                        loading = false;
+                        sensitive = true;
+                        show_item = true;
+                        return;
+                    }
+                    throw new IOError.FAILED (put_response.error);
+                }
+            }
+
+            if (!same_project) {
+                yield move_all_subitems_caldav (this, project, caldav_client);
+            }
 
             offline_q.mark_online ();
             _move (project.id, _section_id, notify);
@@ -2307,6 +2334,7 @@ public class Objects.Item : Objects.BaseObject {
         }
 
         loading = false;
+        sensitive = true;
         show_item = true;
     }
 
@@ -2421,32 +2449,32 @@ public class Objects.Item : Objects.BaseObject {
 
 
         if (Services.Settings.get_default ().get_boolean ("automatic-reminders-enabled") && has_time) {
-            remove_all_relative_reminders ();
+            remove_all_relative_reminders (false);
 
             var reminder = new Objects.Reminder ();
             reminder.mm_offset = Util.get_reminders_mm_offset ();
             reminder.reminder_type = ReminderType.RELATIVE;
-            add_reminder (reminder);
+            add_reminder (reminder, false);
         }
 
         if (due.date == "") {
             due.reset ();
-            remove_all_relative_reminders ();
+            remove_all_relative_reminders (false);
         }
 
         if (!has_time) {
-            remove_all_relative_reminders ();
+            remove_all_relative_reminders (false);
         }
 
         update_async ("");
     }
 
-    public void add_reminder (Objects.Reminder reminder) {
+    public void add_reminder (Objects.Reminder reminder, bool sync_remote = true) {
         reminder.item_id = id;
         reminder.id = Util.get_default ().generate_id (reminder);
         add_reminder_if_not_exists (reminder);
 
-        if (project.source_type == SourceType.CALDAV && !project.is_deck) {
+        if (sync_remote && project != null && project.source_type == SourceType.CALDAV && !project.is_deck) {
             update_async ();
         }
     }
@@ -2460,10 +2488,10 @@ public class Objects.Item : Objects.BaseObject {
         _add_reminder (reminder);
     }
 
-    private void remove_all_relative_reminders () {
+    private void remove_all_relative_reminders (bool sync_remote = true) {
         foreach (Objects.Reminder reminder in reminders) {
             if (reminder.reminder_type == ReminderType.RELATIVE) {
-                reminder.delete ();
+                reminder.delete (sync_remote);
             }
         }
     }
@@ -2720,6 +2748,7 @@ public class Objects.Item : Objects.BaseObject {
 
         var target_section = Services.Store.instance ().get_section (section_id);
         if (target_section == null) {
+            section_id = old_section_id;
             return;
         }
         int target_stack_id = (int) Utils.JsonUtils.get_int (target_section.extra_data, "deck_stack_id");
@@ -2730,6 +2759,7 @@ public class Objects.Item : Objects.BaseObject {
             Services.Store.instance ().move_item (this, project_id, old_section_id, "");
             Services.EventBus.get_default ().item_moved (this, project_id, old_section_id, "");
         } catch (Error e) {
+            section_id = old_section_id;
             Services.LogService.get_default ().error ("Deck", "Failed to move card: %s".printf (e.message));
         }
     }

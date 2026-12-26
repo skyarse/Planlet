@@ -224,6 +224,7 @@ public class Utils.Datetime {
 
     public static void recurrence_to_due (ICal.Recurrence recurrence, Objects.DueDate due) {
         due.is_recurring = true;
+        due.recurrency_last_day_of_month = false;
 
         ICal.RecurrenceFrequency freq = recurrence.get_freq ();
         if (freq == ICal.RecurrenceFrequency.MINUTELY_RECURRENCE) {
@@ -270,37 +271,32 @@ public class Utils.Datetime {
             GLib.Array<short> day_array = recurrence.get_by_day_array ();
             #endif
 
-            if (check_by_day ("1", day_array)) {
-                recurrency_weeks += "7,";
-            }
-
             if (check_by_day ("2", day_array)) {
                 recurrency_weeks += "1,";
             }
-
 
             if (check_by_day ("3", day_array)) {
                 recurrency_weeks += "2,";
             }
 
-
             if (check_by_day ("4", day_array)) {
                 recurrency_weeks += "3,";
             }
-
 
             if (check_by_day ("5", day_array)) {
                 recurrency_weeks += "4,";
             }
 
-
             if (check_by_day ("6", day_array)) {
                 recurrency_weeks += "5,";
             }
 
-
             if (check_by_day ("7", day_array)) {
                 recurrency_weeks += "6,";
+            }
+
+            if (check_by_day ("1", day_array)) {
+                recurrency_weeks += "7,";
             }
 
             if (recurrency_weeks != null && recurrency_weeks.has_suffix (",")) {
@@ -403,49 +399,63 @@ public class Utils.Datetime {
         return returned;
     }
 
+    private static Gee.ArrayList<int> parse_sorted_recurrency_weeks (string? recurrency_weeks) {
+        var result = new Gee.ArrayList<int> ();
+        if (recurrency_weeks == null || recurrency_weeks == "") {
+            return result;
+        }
+
+        foreach (string part in recurrency_weeks.split (",")) {
+            int day = int.parse (part.strip ());
+            if (day >= 1 && day <= 7 && !result.contains (day)) {
+                result.add (day);
+            }
+        }
+        result.sort ((a, b) => {
+            return a < b ? -1 : (a > b ? 1 : 0);
+        });
+        return result;
+    }
+
     public static int get_next_day_of_week_from_recurrency_week (GLib.DateTime datetime, Objects.DueDate duedate) {
-        if (duedate.recurrency_weeks == null || duedate.recurrency_weeks == "") {
+        var weeks = parse_sorted_recurrency_weeks (duedate.recurrency_weeks);
+        if (weeks.size == 0) {
             return datetime.get_day_of_week ();
         }
-        
-        string[] weeks = duedate.recurrency_weeks.split (",");
+
         int day_of_week = datetime.get_day_of_week ();
         int index = 0;
 
-        for (int i = 0; i < weeks.length; i++) {
-            if (day_of_week <= int.parse (weeks[i])) {
+        for (int i = 0; i < weeks.size; i++) {
+            if (day_of_week <= weeks[i]) {
                 index = i;
                 break;
             }
         }
 
-        if (index > weeks.length - 1) {
-            index = 0;
-        }
-
-        return int.parse (weeks[index]);
+        return weeks[index];
     }
 
     public static GLib.DateTime next_recurrency_week (GLib.DateTime datetime, Objects.DueDate duedate, bool user = false) {
-        if (duedate.recurrency_weeks == null || duedate.recurrency_weeks == "") {
+        var weeks = parse_sorted_recurrency_weeks (duedate.recurrency_weeks);
+        if (weeks.size == 0) {
             return datetime.add_days (duedate.recurrency_interval * 7);
         }
-        
-        string[] weeks = duedate.recurrency_weeks.split (","); // [1, 2, 3]
-        int day_of_week = datetime.get_day_of_week (); // 2
+
+        int day_of_week = datetime.get_day_of_week ();
         int days = 0;
         int next_day = 0;
         int index = 0;
         int recurrency_interval = 0;
 
-        for (int i = 0; i < weeks.length; i++) {
-            if (day_of_week < int.parse (weeks[i])) {
+        for (int i = 0; i < weeks.size; i++) {
+            if (day_of_week < weeks[i]) {
                 index = i;
                 break;
             }
         }
 
-        next_day = int.parse (weeks[index]);
+        next_day = weeks[index];
 
         if (day_of_week < next_day) {
             days = next_day - day_of_week;

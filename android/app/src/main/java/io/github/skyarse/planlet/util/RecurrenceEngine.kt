@@ -11,7 +11,8 @@ import java.util.Locale
 data class RecurrenceAdvance(
     val nextDueDateIso: String,
     val nextDueEpochMs: Long,
-    val updatedRrule: String
+    val updatedRrule: String,
+    val requiresTime: Boolean = false
 )
 
 /**
@@ -62,6 +63,36 @@ object RecurrenceEngine {
             null
         }
 
+        val updatedRrule = if (count != null) {
+            parts["COUNT"] = (count - 1).toString()
+            parts.entries.joinToString(";") { "${it.key}=${it.value}" }
+        } else {
+            cleanRule
+        }
+
+        if (freq == "HOURLY" || freq == "MINUTELY") {
+            val baseZdt = if (dueHasTime && currentDueEpochMs != null) {
+                Instant.ofEpochMilli(currentDueEpochMs).atZone(zone)
+            } else {
+                baseDate.atStartOfDay(zone)
+            }
+            val nextZdt = if (freq == "HOURLY") {
+                baseZdt.plusHours(interval.toLong())
+            } else {
+                baseZdt.plusMinutes(interval.toLong())
+            }
+            val nextDate = nextZdt.toLocalDate()
+            if (untilDate != null && nextDate.isAfter(untilDate)) {
+                return null
+            }
+            return RecurrenceAdvance(
+                nextDueDateIso = nextDate.toString(),
+                nextDueEpochMs = nextZdt.toInstant().toEpochMilli(),
+                updatedRrule = updatedRrule,
+                requiresTime = true
+            )
+        }
+
         val nextDate = when (freq) {
             "DAILY" -> baseDate.plusDays(interval.toLong())
             "WEEKLY" -> nextWeeklyDate(baseDate, interval, parts["BYDAY"])
@@ -78,13 +109,6 @@ object RecurrenceEngine {
             nextDate.atTime(preservedTime).atZone(zone).toInstant().toEpochMilli()
         } else {
             nextDate.atStartOfDay(zone).toInstant().toEpochMilli()
-        }
-
-        val updatedRrule = if (count != null) {
-            parts["COUNT"] = (count - 1).toString()
-            parts.entries.joinToString(";") { "${it.key}=${it.value}" }
-        } else {
-            cleanRule
         }
 
         return RecurrenceAdvance(
@@ -129,6 +153,10 @@ object RecurrenceEngine {
         val shifted = baseDate.plusMonths(interval.toLong())
         if (byMonthDay == "-1") {
             return shifted.withDayOfMonth(shifted.lengthOfMonth())
+        }
+        val dayNum = byMonthDay?.split(',')?.firstOrNull()?.trim()?.toIntOrNull()
+        if (dayNum != null && dayNum in 1..31) {
+            return shifted.withDayOfMonth(dayNum.coerceAtMost(shifted.lengthOfMonth()))
         }
         return shifted
     }

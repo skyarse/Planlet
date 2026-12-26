@@ -31,11 +31,13 @@ public class Services.Notification : GLib.Object {
 
     private Gee.HashMap<string, string> reminders;
     private Gee.HashMap<string, uint> reminder_timeouts;
+    private Gee.HashMap<string, string> reminder_item_ids;
     private bool signals_connected = false;
 
     construct {
         reminders = new Gee.HashMap<string, string> ();
         reminder_timeouts = new Gee.HashMap<string, uint> ();
+        reminder_item_ids = new Gee.HashMap<string, string> ();
         regresh ();
     }
 
@@ -44,6 +46,12 @@ public class Services.Notification : GLib.Object {
             reminders = new Gee.HashMap<string, string> ();
         } else {
             reminders.clear ();
+        }
+
+        if (reminder_item_ids == null) {
+            reminder_item_ids = new Gee.HashMap<string, string> ();
+        } else {
+            reminder_item_ids.clear ();
         }
 
         if (reminder_timeouts == null) {
@@ -65,23 +73,70 @@ public class Services.Notification : GLib.Object {
 
         if (!signals_connected) {
             signals_connected = true;
-            Services.Store.instance ().reminder_added.connect ((reminder) => {
+            var store = Services.Store.instance ();
+            store.reminder_added.connect ((reminder) => {
                 reminder_added (reminder);
             });
 
-            Services.Store.instance ().reminder_deleted.connect ((reminder) => {
-                if (reminders.has_key (reminder.id)) {
-                    reminders.unset (reminder.id);
+            store.reminder_deleted.connect ((reminder) => {
+                cancel_reminder (reminder.id);
+            });
+
+            store.item_updated.connect ((item, update_id) => {
+                if (item == null) {
+                    return;
                 }
-                if (reminder_timeouts.has_key (reminder.id)) {
-                    uint source_id = reminder_timeouts.get (reminder.id);
-                    if (source_id != 0) {
-                        GLib.Source.remove (source_id);
+                bool inactive = item.checked || item.is_deleted || item.is_trash;
+                if (inactive) {
+                    cancel_reminders_for_item (item.id);
+                } else {
+                    foreach (var reminder in item.reminders) {
+                        if (reminder.reminder_type == ReminderType.RELATIVE || !reminders.has_key (reminder.id)) {
+                            cancel_reminder (reminder.id);
+                            reminder_added (reminder);
+                        }
                     }
-                    reminder_timeouts.unset (reminder.id);
+                }
+            });
+
+            store.item_deleted.connect ((item) => {
+                if (item != null) {
+                    cancel_reminders_for_item (item.id);
                 }
             });
         }
+    }
+
+    private void cancel_reminder (string reminder_id) {
+        if (reminders.has_key (reminder_id)) {
+            reminders.unset (reminder_id);
+        }
+        if (reminder_item_ids.has_key (reminder_id)) {
+            reminder_item_ids.unset (reminder_id);
+        }
+        if (reminder_timeouts.has_key (reminder_id)) {
+            uint source_id = reminder_timeouts.get (reminder_id);
+            if (source_id != 0) {
+                GLib.Source.remove (source_id);
+            }
+            reminder_timeouts.unset (reminder_id);
+        }
+    }
+
+    private void cancel_reminders_for_item (string item_id) {
+        var to_cancel = new Gee.ArrayList<string> ();
+        foreach (var entry in reminder_item_ids.entries) {
+            if (entry.value == item_id) {
+                to_cancel.add (entry.key);
+            }
+        }
+        foreach (var reminder_id in to_cancel) {
+            cancel_reminder (reminder_id);
+        }
+    }
+
+    private bool is_item_inactive (Objects.Item? item) {
+        return item == null || item.checked || item.is_deleted || item.is_trash;
     }
 
     private void reminder_added (Objects.Reminder reminder) {
@@ -90,13 +145,20 @@ public class Services.Notification : GLib.Object {
             return;
         }
 
+        if (is_item_inactive (reminder.item)) {
+            cancel_reminder (reminder.id);
+            return;
+        }
+
         var reminder_dt = reminder.datetime;
         if (reminder_dt == null) {
+            cancel_reminder (reminder.id);
             return;
         }
 
         var now = new GLib.DateTime.now_local ();
         if (reminder_dt.compare (now) <= 0) {
+            cancel_reminder (reminder.id);
             GLib.Notification? notification = build_notification (reminder);
             if (notification != null) {
                 Planify.instance.send_notification (reminder.id, notification);
@@ -107,6 +169,7 @@ public class Services.Notification : GLib.Object {
             uint interval = remaining > 0 ? (uint) remaining : 1;
             string uid = "%u-%u".printf (interval, GLib.Random.next_int ());
             reminders.set (reminder.id, uid);
+            reminder_item_ids.set (reminder.id, reminder.item_id);
 
             if (reminder_timeouts.has_key (reminder.id)) {
                 uint old_id = reminder_timeouts.get (reminder.id);
@@ -134,6 +197,13 @@ public class Services.Notification : GLib.Object {
             return;
         }
 
+        reminders.unset (reminder.id);
+        reminder_item_ids.unset (reminder.id);
+
+        if (is_item_inactive (reminder.item)) {
+            return;
+        }
+
         GLib.Notification? notification = build_notification (reminder);
         if (notification != null) {
             Planify.instance.send_notification (uid, notification);
@@ -142,7 +212,7 @@ public class Services.Notification : GLib.Object {
     }
 
     private GLib.Notification? build_notification (Objects.Reminder reminder) {
-        if (reminder.item == null) {
+        if (is_item_inactive (reminder.item)) {
             return null;
         }
 

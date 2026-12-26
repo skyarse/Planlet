@@ -23,15 +23,24 @@ public class Widgets.TextView : Gtk.TextView {
     private Utils.SignalMap signal_map = new Utils.SignalMap ();
 
     private bool showing_placeholder = false;
+    private bool internal_buffer_change = false;
+    private Gtk.TextBuffer? tracked_buffer = null;
+    private ulong buffer_changed_id = 0;
 
     public string placeholder_text { get; set; default = ""; }
     public signal void enter ();
     public signal void leave ();
+    public signal void text_changed ();
 
     public bool event_focus { get; set; default = true; }
     public bool select_all_on_triple_click { get; set; default = true; }
 
     construct {
+        bind_buffer_changed ();
+        signal_map[notify["buffer"].connect (() => {
+            bind_buffer_changed ();
+        })] = this;
+
         signal_map[realize.connect (() => {
             if (has_focus) {
                 handle_focus_in ();
@@ -91,10 +100,34 @@ public class Widgets.TextView : Gtk.TextView {
         })] = triple_click;
 
         destroy.connect (() => {
+            if (tracked_buffer != null && buffer_changed_id != 0) {
+                if (GLib.SignalHandler.is_connected (tracked_buffer, buffer_changed_id)) {
+                    tracked_buffer.disconnect (buffer_changed_id);
+                }
+                buffer_changed_id = 0;
+                tracked_buffer = null;
+            }
             signal_map.disconnect_all ();
         });
 
         update_placeholder_visibility ();
+    }
+
+    private void bind_buffer_changed () {
+        if (tracked_buffer != null && buffer_changed_id != 0) {
+            if (GLib.SignalHandler.is_connected (tracked_buffer, buffer_changed_id)) {
+                tracked_buffer.disconnect (buffer_changed_id);
+            }
+        }
+        tracked_buffer = buffer;
+        buffer_changed_id = 0;
+        if (tracked_buffer != null) {
+            buffer_changed_id = tracked_buffer.changed.connect (() => {
+                if (!internal_buffer_change && !showing_placeholder) {
+                    text_changed ();
+                }
+            });
+        }
     }
 
     private void handle_focus_in () {
@@ -103,7 +136,9 @@ public class Widgets.TextView : Gtk.TextView {
         }
 
         if (showing_placeholder) {
+            internal_buffer_change = true;
             buffer.text = "";
+            internal_buffer_change = false;
             opacity = 1;
             showing_placeholder = false;
         }
@@ -120,10 +155,14 @@ public class Widgets.TextView : Gtk.TextView {
     private void update_placeholder_visibility () {
         if (!has_focus && buffer.text.strip () == "" && placeholder_text != "") {
             showing_placeholder = true;
+            internal_buffer_change = true;
             buffer.text = placeholder_text;
+            internal_buffer_change = false;
             opacity = 0.5;
         } else if (showing_placeholder && has_focus) {
+            internal_buffer_change = true;
             buffer.text = "";
+            internal_buffer_change = false;
             opacity = 1;
             showing_placeholder = false;
         }
@@ -142,9 +181,11 @@ public class Widgets.TextView : Gtk.TextView {
     }
 
     public void set_text (string text) {
-        buffer.text = text;
+        internal_buffer_change = true;
         showing_placeholder = false;
+        buffer.text = text;
         opacity = 1;
+        internal_buffer_change = false;
         update_placeholder_visibility ();
     }
 }

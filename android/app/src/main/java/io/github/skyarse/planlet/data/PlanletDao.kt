@@ -88,8 +88,11 @@ interface PlanletDao {
     @Query("SELECT * FROM tasks WHERE sectionId = :sectionId")
     suspend fun getTasksBySection(sectionId: String): List<TaskEntity>
 
-    @Query("SELECT * FROM tasks WHERE checked = 0 AND dueEpochMs IS NOT NULL")
+    @Query("SELECT * FROM tasks WHERE checked = 0 AND dueDateIso IS NOT NULL AND dueDateIso != ''")
     suspend fun getActiveTasksWithDue(): List<TaskEntity>
+
+    @Query("SELECT id FROM tasks")
+    suspend fun getAllTaskIds(): List<String>
 
     @Query("SELECT * FROM tasks WHERE checked = 0 AND (parentId IS NULL OR parentId = '') ORDER BY dueDateIso IS NULL ASC, dueDateIso ASC, pinned DESC, priority DESC, sortOrder ASC")
     fun getActiveTopLevelTasksSync(): List<TaskEntity>
@@ -105,6 +108,9 @@ interface PlanletDao {
 
     @Query("UPDATE tasks SET sectionId = :sectionId, parentId = NULL WHERE id = :taskId")
     suspend fun attachTaskToSection(taskId: String, sectionId: String)
+
+    @Query("UPDATE tasks SET sectionId = NULL WHERE sectionId = :sectionId")
+    suspend fun clearSectionForTasks(sectionId: String)
 
     @Query("UPDATE tasks SET pendingSync = 0 WHERE id = :taskId")
     suspend fun clearTaskPendingSync(taskId: String)

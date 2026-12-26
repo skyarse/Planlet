@@ -5258,3 +5258,9 @@ msgstr "Локально: %d"
 
 msgid "Browser links only (enable Sortbox, local folders, or JSON index)"
 msgstr "Только ссылки в браузере (включите Sortbox, локальные папки или JSON-индекс)"
+
+msgid "Failed to open ZIP backup: %s"
+msgstr "Не удалось открыть ZIP-копию: %s"
+
+msgid "Failed to restore backup; previous data was kept"
+msgstr "Не удалось восстановить резервную копию; прежние данные сохранены"

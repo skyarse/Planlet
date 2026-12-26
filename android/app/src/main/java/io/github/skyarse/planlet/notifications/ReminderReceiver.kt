@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import io.github.skyarse.planlet.MainActivity
 import io.github.skyarse.planlet.PlanletApp
 import io.github.skyarse.planlet.R
+import io.github.skyarse.planlet.util.LocaleHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,11 +38,15 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
             }
             ReminderScheduler.ACTION_REMINDER -> {
+                if (!app.preferences.settings.value.notificationsEnabled) {
+                    return
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) {
                     return
                 }
+                val locCtx = LocaleHelper.localizeContext(context, app.preferences.settings.value.language)
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -51,7 +56,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         app.reminderScheduler.ensureChannel()
 
                         val openIntent = Intent(context, MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                             putExtra(ReminderScheduler.EXTRA_TASK_ID, taskId)
                         }
                         val openPending = PendingIntent.getActivity(
@@ -73,16 +78,16 @@ class ReminderReceiver : BroadcastReceiver() {
                         )
 
                         val subtitle = project?.name?.takeIf { it.isNotBlank() }
-                            ?: context.getString(R.string.nav_inbox)
+                            ?: locCtx.getString(R.string.nav_inbox)
 
                         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
                             .setSmallIcon(R.drawable.ic_notification)
-                            .setContentTitle(task.title.ifBlank { context.getString(R.string.app_name) })
+                            .setContentTitle(task.title.ifBlank { locCtx.getString(R.string.app_name) })
                             .setContentText(subtitle)
                             .setPriority(NotificationCompat.PRIORITY_HIGH)
                             .setAutoCancel(true)
                             .setContentIntent(openPending)
-                            .addAction(0, context.getString(R.string.action_mark_done), donePending)
+                            .addAction(0, locCtx.getString(R.string.action_mark_done), donePending)
                             .build()
 
                         manager.notify(notificationId, notification)

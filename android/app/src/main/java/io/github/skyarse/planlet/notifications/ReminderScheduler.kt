@@ -11,6 +11,7 @@ import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.AppPreferences
 import io.github.skyarse.planlet.data.PlanletDao
 import io.github.skyarse.planlet.data.TaskEntity
+import io.github.skyarse.planlet.util.LocaleHelper
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -22,19 +23,29 @@ class ReminderScheduler(
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     fun ensureChannel() {
+        val locCtx = LocaleHelper.localizeContext(context, preferences.settings.value.language)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            context.getString(R.string.notification_channel_name),
+            locCtx.getString(R.string.notification_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = context.getString(R.string.notification_channel_desc)
+            description = locCtx.getString(R.string.notification_channel_desc)
         }
         manager.createNotificationChannel(channel)
     }
 
+    suspend fun cancelAll(dao: PlanletDao) {
+        for (taskId in dao.getAllTaskIds()) {
+            cancelForTask(taskId)
+        }
+    }
+
     suspend fun rescheduleAll(dao: PlanletDao) {
-        if (!preferences.settings.value.notificationsEnabled) return
+        if (!preferences.settings.value.notificationsEnabled) {
+            cancelAll(dao)
+            return
+        }
         ensureChannel()
         val now = System.currentTimeMillis()
         val tasks = dao.getActiveTasksWithDue()

@@ -365,13 +365,19 @@ object VtodoCodec {
             out += "X-PINNED:true"
         }
         if (!input.dueDateIso.isNullOrBlank()) {
-            if (input.dueHasTime && input.dueEpochMs != null) {
+            val wroteDue = if (input.dueHasTime && input.dueEpochMs != null) {
                 out += "DUE:${UTC_FMT.format(Instant.ofEpochMilli(input.dueEpochMs))}"
+                true
             } else {
-                val localDate = LocalDate.parse(input.dueDateIso)
-                out += "DUE;VALUE=DATE:${DATE_FMT.format(localDate)}"
+                val localDate = runCatching { LocalDate.parse(input.dueDateIso) }.getOrNull()
+                if (localDate != null) {
+                    out += "DUE;VALUE=DATE:${DATE_FMT.format(localDate)}"
+                    true
+                } else {
+                    false
+                }
             }
-            if (input.rrule.isNotBlank()) {
+            if (wroteDue && input.rrule.isNotBlank()) {
                 out += "RRULE:${input.rrule.trim()}"
             }
         }

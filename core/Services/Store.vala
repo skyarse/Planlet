@@ -464,7 +464,11 @@ public class Services.Store : GLib.Object {
             Objects.Project ? project = get_project (current_id);
             if (project != null) {
                 project.id = new_id;
+                _projects_by_id.unset (current_id);
+                _projects_by_id[new_id] = project;
             }
+            _items_by_project_cache.unset (current_id);
+            _items_by_project_cache.unset (new_id);
 
             if (Services.Database.get_default ().update_project_section_id (current_id, new_id)) {
                 foreach (var section in sections) {
@@ -614,6 +618,8 @@ public class Services.Store : GLib.Object {
             foreach (var section in sections) {
                 if (section.id == current_id) {
                     section.id = new_id;
+                    _sections_by_id.unset (current_id);
+                    _sections_by_id[new_id] = section;
                     break;
                 }
             }
@@ -622,7 +628,6 @@ public class Services.Store : GLib.Object {
                 foreach (var item in items) {
                     if (item.section_id == current_id) {
                         item.section_id = new_id;
-                        break;
                     }
                 }
             }
@@ -882,6 +887,9 @@ public class Services.Store : GLib.Object {
             foreach (var item in items) {
                 if (item.id == current_id) {
                     item.id = new_id;
+                    _items_by_id.unset (current_id);
+                    _items_by_id[new_id] = item;
+                    _items_by_project_cache.unset (item.project_id);
                     break;
                 }
             }

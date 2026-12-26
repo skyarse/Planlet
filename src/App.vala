@@ -292,7 +292,7 @@ public class Planify : Adw.Application {
         var complete = new SimpleAction ("complete", VariantType.STRING);
         complete.activate.connect ((parameter) => {
             var item = Services.Store.instance ().get_item (parameter.get_string ());
-            if (item != null) {
+            if (item != null && !item.checked) {
                 if (item.due.is_recurring && !item.due.is_recurrency_end) {
                     item.update_next_recurrency.begin ((obj, res) => {
                         item.update_next_recurrency.end (res);
@@ -300,7 +300,9 @@ public class Planify : Adw.Application {
                 } else {
                     item.checked = true;
                     item.completed_at = new GLib.DateTime.now_local ().to_string ();
-                    Services.Store.instance ().complete_item (item, false);
+                    item.complete_item.begin (false, (obj, res) => {
+                        item.complete_item.end (res);
+                    });
                 }
             }
         });

@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
@@ -283,72 +284,74 @@ fun TaskEditorSheet(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    OutlinedButton(
-                        onClick = { showProjectMenu = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val label = currentProject?.let {
-                            if (it.emoji.isNotBlank()) "${it.emoji} ${it.name}" else it.name
-                        } ?: stringResource(R.string.nav_inbox)
-                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    DropdownMenu(
-                        expanded = showProjectMenu,
-                        onDismissRequest = { showProjectMenu = false }
-                    ) {
-                        for (p in projects) {
-                            val label = if (p.emoji.isNotBlank()) "${p.emoji} ${p.name}" else p.name
-                            DropdownMenuItem(
-                                text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
-                                onClick = {
-                                    if (projectId != p.id) {
-                                        projectId = p.id
-                                        sectionId = null
-                                    }
-                                    showProjectMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                if (projectSections.isNotEmpty()) {
+            if (existingTask?.parentId.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Box(modifier = Modifier.weight(1f)) {
                         OutlinedButton(
-                            onClick = { showSectionMenu = true },
+                            onClick = { showProjectMenu = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                currentSection?.name ?: stringResource(R.string.task_no_section),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val label = currentProject?.let {
+                                if (it.emoji.isNotBlank()) "${it.emoji} ${it.name}" else it.name
+                            } ?: stringResource(R.string.nav_inbox)
+                            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         DropdownMenu(
-                            expanded = showSectionMenu,
-                            onDismissRequest = { showSectionMenu = false }
+                            expanded = showProjectMenu,
+                            onDismissRequest = { showProjectMenu = false }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.task_no_section), style = MaterialTheme.typography.bodyMedium) },
-                                onClick = {
-                                    sectionId = null
-                                    showSectionMenu = false
-                                }
-                            )
-                            for (sec in projectSections) {
+                            for (p in projects) {
+                                val label = if (p.emoji.isNotBlank()) "${p.emoji} ${p.name}" else p.name
                                 DropdownMenuItem(
-                                    text = { Text(sec.name, style = MaterialTheme.typography.bodyMedium) },
+                                    text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
                                     onClick = {
-                                        sectionId = sec.id
+                                        if (projectId != p.id) {
+                                            projectId = p.id
+                                            sectionId = null
+                                        }
+                                        showProjectMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (projectSections.isNotEmpty()) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { showSectionMenu = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    currentSection?.name ?: stringResource(R.string.task_no_section),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showSectionMenu,
+                                onDismissRequest = { showSectionMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.task_no_section), style = MaterialTheme.typography.bodyMedium) },
+                                    onClick = {
+                                        sectionId = null
                                         showSectionMenu = false
                                     }
                                 )
+                                for (sec in projectSections) {
+                                    DropdownMenuItem(
+                                        text = { Text(sec.name, style = MaterialTheme.typography.bodyMedium) },
+                                        onClick = {
+                                            sectionId = sec.id
+                                            showSectionMenu = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -604,8 +607,9 @@ fun TaskEditorSheet(
                 Button(
                     enabled = title.isNotBlank(),
                     onClick = {
-                        val computedEpochMs = dueDateIso?.let { iso ->
-                            val localDate = LocalDate.parse(iso)
+                        val parsedDate = dueDateIso?.let { iso -> runCatching { LocalDate.parse(iso) }.getOrNull() }
+                        val validDueDateIso = parsedDate?.toString()
+                        val computedEpochMs = parsedDate?.let { localDate ->
                             if (dueHasTime) {
                                 localDate.atTime(LocalTime.of(dueHour, dueMinute))
                                     .atZone(zone).toInstant().toEpochMilli()
@@ -628,14 +632,14 @@ fun TaskEditorSheet(
                             sectionId = sectionId,
                             title = title.trim(),
                             description = notes.trim(),
-                            dueDateIso = dueDateIso,
+                            dueDateIso = validDueDateIso,
                             dueEpochMs = computedEpochMs,
-                            dueHasTime = dueHasTime && dueDateIso != null,
+                            dueHasTime = dueHasTime && validDueDateIso != null,
                             priority = priority,
                             labelsCsv = cleanLabels,
                             pinned = pinned,
-                            rrule = if (dueDateIso != null) rrule else "",
-                            reminderMinutesBefore = if (dueDateIso != null) reminderMinutes else null
+                            rrule = if (validDueDateIso != null) rrule else "",
+                            reminderMinutesBefore = if (validDueDateIso != null) reminderMinutes else null
                         )
                         onSave(updated, existingTask?.projectId)
                         onDismiss()
@@ -650,7 +654,7 @@ fun TaskEditorSheet(
 
     if (showDatePicker) {
         val initialMillis = dueDateIso?.let {
-            LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
         }
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
         DatePickerDialog(
@@ -764,19 +768,16 @@ fun formatClockTime(hour: Int, minute: Int, use24h: Boolean): String {
 
 @Composable
 fun formatDateShort(iso: String): String {
-    val date = try {
-        LocalDate.parse(iso)
-    } catch (_: Exception) {
-        return iso
-    }
+    val date = runCatching { LocalDate.parse(iso) }.getOrNull() ?: return iso
     val today = LocalDate.now()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     return when (date) {
         today -> stringResource(R.string.date_today)
         today.plusDays(1) -> stringResource(R.string.date_tomorrow)
         today.minusDays(1) -> stringResource(R.string.date_yesterday)
         else -> {
             val pattern = if (date.year == today.year) "d MMM" else "d MMM yyyy"
-            date.format(DateTimeFormatter.ofPattern(pattern))
+            date.format(DateTimeFormatter.ofPattern(pattern, locale))
         }
     }
 }
