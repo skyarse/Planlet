@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "io.github.skyarse.planlet"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     val appVersion = System.getenv("PLANLET_VERSION")?.takeIf { it.isNotBlank() } ?: "5.4.0"
     val verParts = appVersion.split('.').mapNotNull { it.toIntOrNull() }
