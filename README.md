@@ -67,20 +67,20 @@ Pre-built Linux `x86_64` packages and `SHA256SUMS` checksums are published on th
 
 ### Flatpak (Recommended)
 
-Install from the signed OSTree repository for automatic updates and full AppStream metadata (icon, description, license, and release notes in KDE Discover / GNOME Software):
+Install from the unified signed **[Skyarse Apps](https://skyarse.github.io/flatpak-repo/)** Flatpak repository for automatic updates and full AppStream metadata in KDE Discover / GNOME Software. Open [Skyarse.flatpakrepo](https://skyarse.github.io/flatpak-repo/Skyarse.flatpakrepo) in Discover, confirm adding **Skyarse Apps**, and install [Planlet](https://skyarse.github.io/flatpak-repo/Planlet.flatpakref), or run:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak remote-add --user --if-not-exists planlet https://skyarse.github.io/Planlet/Planlet.flatpakrepo
-flatpak install --user planlet io.github.skyarse.Planlet
+flatpak remote-add --user --if-not-exists skyarse https://skyarse.github.io/flatpak-repo/Skyarse.flatpakrepo
+flatpak install --user skyarse io.github.skyarse.Planlet//stable
 flatpak run io.github.skyarse.Planlet
 ```
 
-If you previously installed Planlet via `Planlet.flatpakref` and KDE Discover does not show the icon or metadata (due to the `no-enumerate` remote option), enable remote enumeration and refresh AppStream once:
+If you previously installed Planlet from the standalone `.flatpak` bundle or the older `planlet` remote, switch your user installation to **Skyarse Apps** without losing data:
 
 ```sh
-flatpak remote-modify --user --enumerate planlet
-flatpak update --user --appstream planlet
+flatpak remote-add --user --if-not-exists skyarse https://skyarse.github.io/flatpak-repo/Skyarse.flatpakrepo
+flatpak install --user --reinstall skyarse io.github.skyarse.Planlet//stable
 ```
 
 Alternatively, install offline from the `.flatpak` bundle on the Releases page (requires Flathub for the `org.gnome.Platform//50` runtime):
@@ -90,6 +90,10 @@ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/fl
 flatpak install --user Planlet-*-x86_64.flatpak
 flatpak run io.github.skyarse.Planlet
 ```
+
+### Android (F-Droid / APK)
+
+Install and receive signed automatic updates through **[Skyarse Android](https://skyarse.github.io/fdroid-repo/)** in F-Droid, Droid-ify, or Neo Store (open the page on your phone or scan the QR code), or download `Planlet-*-android.apk` directly from [GitHub Releases](https://github.com/skyarse/Planlet/releases/latest).
 
 ### AppImage
 
