@@ -212,8 +212,9 @@ class SyncRepository(
     // ---- Task mutations (offline-first) ----
 
     suspend fun saveTask(task: TaskEntity, previousProjectId: String? = null, placeAtTop: Boolean = false): TaskEntity = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val isNew = dao.getTask(task.id) == null
+        val existing = dao.getTask(task.id)
+        val now = maxOf(System.currentTimeMillis(), (existing?.updatedAtEpochMs ?: 0L) + 1L)
+        val isNew = existing == null
         val effectiveSortOrder = if (isNew && task.sortOrder == 0) {
             val siblings = dao.getTasksByProject(task.projectId).filter { !it.checked && it.parentId == task.parentId }
             if (siblings.isEmpty()) 0
@@ -225,14 +226,21 @@ class SyncRepository(
         val project = dao.getProject(task.projectId)
         val oldProject = previousProjectId?.let { dao.getProject(it) }
         val isRemote = project != null && !project.isLocal && project.accountId != null
+        val sameProjectEdit = existing != null && existing.projectId == task.projectId
+        val preservedIcalUrl = if (sameProjectEdit && existing.icalUrl.isNotBlank()) existing.icalUrl else task.icalUrl
+        val preservedEtag = if (sameProjectEdit && existing.etag.isNotBlank()) existing.etag else task.etag
+        val preservedRawVtodo = if (sameProjectEdit && existing.rawVtodo.isNotBlank()) existing.rawVtodo else task.rawVtodo
         val movedAcrossRemoteProjects =
             oldProject != null && project != null &&
                 oldProject.id != project.id &&
                 !oldProject.isLocal && !project.isLocal &&
                 oldProject.accountId == project.accountId &&
-                task.icalUrl.isNotBlank()
+                preservedIcalUrl.isNotBlank()
 
         val updatedTask = task.copy(
+            icalUrl = preservedIcalUrl,
+            etag = preservedEtag,
+            rawVtodo = preservedRawVtodo,
             sortOrder = effectiveSortOrder,
             updatedAtEpochMs = now,
             pendingSync = isRemote
@@ -380,10 +388,8 @@ class SyncRepository(
 
     suspend fun importBackupJson(json: String): Int = withContext(Dispatchers.IO) {
         val payload = BackupManager.parseBackupForLocalImport(json)
-        for (p in payload.projects) dao.upsertProject(p)
-        for (s in payload.sections) dao.upsertSection(s)
+        dao.importBackupTransaction(payload.projects, payload.sections, payload.tasks)
         for (t in payload.tasks) {
-            dao.upsertTask(t)
             reminderScheduler.scheduleForTask(t)
         }
         PlanletWidgetProvider.notifyDataChanged(context)
@@ -721,9 +727,11 @@ class SyncRepository(
                 val isPermanentHttp = e.statusCode in listOf(400, 403, 404, 405, 410)
                 val isStuckConflict = e.statusCode == 412 && op.retryCount >= 3
                 if (isPermanentHttp || isStuckConflict) {
-                    // Non-retryable rejection: drop op, clear pendingSync so future pulls reconcile cleanly, and record error
+                    // Non-retryable rejection: drop op, clear pendingSync only if no newer local mutation is queued
                     dao.deletePendingOp(op.id)
-                    if (op.opType == PendingOpType.UPSERT_TASK || op.opType == PendingOpType.MOVE_TASK) {
+                    if ((op.opType == PendingOpType.UPSERT_TASK || op.opType == PendingOpType.MOVE_TASK) &&
+                        dao.countPendingTaskMutations(op.entityId) == 0
+                    ) {
                         dao.clearTaskPendingSync(op.entityId)
                     }
                     if (firstDroppedError == null) {
@@ -759,7 +767,17 @@ class SyncRepository(
             }
             client.putVtodo(url, body, freshEtag)
         }
-        dao.upsertSection(section.copy(icalUrl = url, etag = newEtag, rawVtodo = body))
+        val finalized = dao.finalizeSectionSync(
+            sectionId = section.id,
+            expectedName = section.name,
+            icalUrl = url,
+            etag = newEtag,
+            rawVtodo = body
+        )
+        if (!finalized && dao.getSection(section.id) == null && section.icalUrl.isBlank()) {
+            // Section was deleted locally while its initial PUT was in flight; clean up remote copy
+            runCatching { client.deleteResource(url) }
+        }
     }
 
     private suspend fun pushTaskWithConflictRetry(
@@ -769,20 +787,12 @@ class SyncRepository(
     ) {
         val url = task.icalUrl.ifBlank { "${project.calendarUrl}${task.id}.ics" }
         val body = serializeTask(task)
-        try {
-            val newEtag = client.putVtodo(url, body, task.etag.ifBlank { null })
-            dao.upsertTask(
-                task.copy(
-                    icalUrl = url,
-                    etag = newEtag,
-                    rawVtodo = body,
-                    pendingSync = false
-                )
-            )
+        val (pushedBody, newEtag) = try {
+            body to client.putVtodo(url, body, task.etag.ifBlank { null })
         } catch (e: CalDavHttpException) {
             if (e.statusCode != 412) throw e
             // 412 Precondition Failed: fetch fresh remote VTODO & ETag, or recreate cleanly if deleted remotely (404/410)
-            val (mergedBody, retryEtag) = try {
+            try {
                 val remote = client.getVtodo(url)
                 val bodyWithRemote = serializeTask(task.copy(rawVtodo = remote.vtodoContent))
                 bodyWithRemote to client.putVtodo(url, bodyWithRemote, remote.etag.ifBlank { null })
@@ -793,14 +803,24 @@ class SyncRepository(
                     throw getErr
                 }
             }
-            dao.upsertTask(
-                task.copy(
-                    icalUrl = url,
-                    etag = retryEtag,
-                    rawVtodo = mergedBody,
-                    pendingSync = false
-                )
-            )
+        }
+        val finalized = dao.finalizeTaskSync(
+            taskId = task.id,
+            expectedUpdatedAtEpochMs = task.updatedAtEpochMs,
+            icalUrl = url,
+            etag = newEtag,
+            rawVtodo = pushedBody
+        )
+        if (!finalized) {
+            if (dao.getTask(task.id) == null) {
+                // Task was deleted locally while its initial PUT was in flight; remove the newly created remote VTODO
+                if (task.icalUrl.isBlank()) {
+                    runCatching { client.deleteResource(url) }
+                }
+            } else {
+                // A newer local edit landed while this PUT was in flight; ensure a follow-up sync runs
+                SyncWorker.enqueueImmediateSync(context)
+            }
         }
     }
 

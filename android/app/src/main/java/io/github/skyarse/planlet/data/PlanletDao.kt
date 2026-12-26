@@ -115,6 +115,74 @@ interface PlanletDao {
     @Query("UPDATE tasks SET pendingSync = 0 WHERE id = :taskId")
     suspend fun clearTaskPendingSync(taskId: String)
 
+    @Query("SELECT COUNT(*) FROM pending_ops WHERE entityId = :entityId AND opType IN ('UPSERT_TASK', 'MOVE_TASK')")
+    suspend fun countPendingTaskMutations(entityId: String): Int
+
+    @Transaction
+    suspend fun finalizeTaskSync(
+        taskId: String,
+        expectedUpdatedAtEpochMs: Long,
+        icalUrl: String,
+        etag: String,
+        rawVtodo: String
+    ): Boolean {
+        val current = getTask(taskId) ?: return false
+        return if (current.updatedAtEpochMs == expectedUpdatedAtEpochMs) {
+            upsertTask(
+                current.copy(
+                    icalUrl = icalUrl,
+                    etag = etag,
+                    rawVtodo = rawVtodo,
+                    pendingSync = false
+                )
+            )
+            true
+        } else {
+            // A newer local edit occurred while the network request was in flight:
+            // preserve the newer local fields and keep pendingSync = true, while recording
+            // the latest server metadata so the follow-up sync pushes cleanly.
+            upsertTask(
+                current.copy(
+                    icalUrl = icalUrl,
+                    etag = etag,
+                    rawVtodo = rawVtodo,
+                    pendingSync = true
+                )
+            )
+            false
+        }
+    }
+
+    @Transaction
+    suspend fun finalizeSectionSync(
+        sectionId: String,
+        expectedName: String,
+        icalUrl: String,
+        etag: String,
+        rawVtodo: String
+    ): Boolean {
+        val current = getSection(sectionId) ?: return false
+        upsertSection(
+            current.copy(
+                icalUrl = icalUrl,
+                etag = etag,
+                rawVtodo = rawVtodo
+            )
+        )
+        return current.name == expectedName
+    }
+
+    @Transaction
+    suspend fun importBackupTransaction(
+        projects: List<ProjectEntity>,
+        sections: List<SectionEntity>,
+        tasks: List<TaskEntity>
+    ) {
+        for (p in projects) upsertProject(p)
+        for (s in sections) upsertSection(s)
+        for (t in tasks) upsertTask(t)
+    }
+
     // Pending offline operations
     @Query("SELECT * FROM pending_ops ORDER BY id ASC")
     fun observePendingOps(): Flow<List<PendingOpEntity>>
