@@ -7,15 +7,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.RemoteViews
 import io.github.skyarse.planlet.MainActivity
 import io.github.skyarse.planlet.PlanletApp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.UserSettings
-import io.github.skyarse.planlet.notifications.ReminderScheduler
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class PlanletWidgetProvider : AppWidgetProvider() {
@@ -26,35 +24,6 @@ class PlanletWidgetProvider : AppWidgetProvider() {
     ) {
         for (appWidgetId in appWidgetIds) {
             updateWidget(context, appWidgetManager, appWidgetId)
-        }
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_REFRESH -> notifyDataChanged(context)
-            ACTION_ITEM_CLICK -> {
-                val taskId = intent.getStringExtra(ReminderScheduler.EXTRA_TASK_ID) ?: return
-                val subAction = intent.getStringExtra(EXTRA_WIDGET_ACTION) ?: SUB_ACTION_OPEN
-                if (subAction == SUB_ACTION_COMPLETE) {
-                    val app = context.applicationContext as PlanletApp
-                    val pendingResult = goAsync()
-                    CoroutineScope(Dispatchers.IO).launch {
-                        try {
-                            app.repository.toggleTaskChecked(taskId, true)
-                        } finally {
-                            notifyDataChanged(context)
-                            pendingResult.finish()
-                        }
-                    }
-                } else {
-                    val openIntent = Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        putExtra(ReminderScheduler.EXTRA_TASK_ID, taskId)
-                    }
-                    context.startActivity(openIntent)
-                }
-            }
         }
     }
 
@@ -134,17 +103,21 @@ class PlanletWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_add_btn, addPi)
 
-            // Broadcast template lets checkbox complete inline and row body open task in app
-            val itemBroadcast = Intent(context, PlanletWidgetProvider::class.java).apply {
-                action = ACTION_ITEM_CLICK
+            // On API < 31, use a non-exported broadcast template for list row clicks.
+            // On API 31+, PlanletWidgetService binds direct Activity/Broadcast RemoteResponses per row
+            // so opening a task complies with Android 14+ Background Activity Launch rules.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                val itemBroadcast = Intent(context, WidgetActionReceiver::class.java).apply {
+                    action = ACTION_ITEM_CLICK
+                }
+                val itemBroadcastPi = PendingIntent.getBroadcast(
+                    context,
+                    1003,
+                    itemBroadcast,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                )
+                views.setPendingIntentTemplate(R.id.widget_task_list, itemBroadcastPi)
             }
-            val itemBroadcastPi = PendingIntent.getBroadcast(
-                context,
-                1003,
-                itemBroadcast,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            )
-            views.setPendingIntentTemplate(R.id.widget_task_list, itemBroadcastPi)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

@@ -648,7 +648,10 @@ fun PlanletScreen(
 
     if (creatingTask || editingTask != null) {
         val defaultProj = when (val d = uiState.destination) {
-            is NavDestination.Project -> d.projectId
+            is NavDestination.Project -> {
+                if (uiState.projects.any { it.id == d.projectId }) d.projectId
+                else uiState.projects.firstOrNull { !it.isLocal }?.id ?: LocalIds.INBOX_PROJECT_ID
+            }
             NavDestination.Today, NavDestination.Upcoming -> {
                 val configured = settings.datedPagesProjectId
                 if (configured.isNotBlank() && uiState.projects.any { it.id == configured }) {

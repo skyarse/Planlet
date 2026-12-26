@@ -34,7 +34,7 @@ public class Layouts.SectionRow : Gtk.ListBoxRow {
     private Gtk.Grid drop_inbox_widget;
     private Gtk.Revealer drop_inbox_revealer;
     private Adw.Bin handle_grid;
-    private Widgets.LoadingButton add_button;
+    private Gtk.Button add_button;
     private Gtk.Button hide_subtask_button;
     private Gtk.Revealer hide_subtask_revealer;
 
@@ -59,7 +59,9 @@ public class Layouts.SectionRow : Gtk.ListBoxRow {
 
     public bool is_loading {
         set {
-            add_button.is_loading = value;
+            if (add_button != null) {
+                add_button.sensitive = !value;
+            }
         }
     }
 
@@ -252,7 +254,7 @@ public class Layouts.SectionRow : Gtk.ListBoxRow {
         });
         add_button_box.append (new Gtk.Label (_("Add tasks")));
 
-        var add_button = new Gtk.Button () {
+        add_button = new Gtk.Button () {
             child = add_button_box,
             margin_start = 24,
             margin_bottom = 6,

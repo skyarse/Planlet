@@ -235,8 +235,18 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
             allTasks = activeTopLevel.size
         )
 
+        val effectiveDestination = if (
+            controls.destination is NavDestination.Project &&
+            projects.isNotEmpty() &&
+            projects.none { it.id == controls.destination.projectId }
+        ) {
+            NavDestination.Today
+        } else {
+            controls.destination
+        }
+
         PlanletUiState(
-            destination = controls.destination,
+            destination = effectiveDestination,
             searchQuery = controls.searchQuery,
             sortOrder = controls.sortOrder,
             selectedLabelFilter = controls.selectedLabelFilter,
@@ -258,6 +268,14 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             repo.ensureLocalInbox(app.getString(R.string.nav_inbox))
+        }
+        viewModelScope.launch {
+            repo.projectIdMigrations.collect { (oldId, newId) ->
+                val current = _controls.value.destination
+                if (current is NavDestination.Project && current.projectId == oldId) {
+                    _controls.value = _controls.value.copy(destination = NavDestination.Project(newId))
+                }
+            }
         }
     }
 

@@ -376,9 +376,16 @@ public class Objects.Item : Objects.BaseObject {
     }
 
     Gee.ArrayList<Objects.Reminder> _reminders;
+    public Gee.ArrayList<Objects.Reminder>? staged_reminders = null;
+
     public Gee.ArrayList<Objects.Reminder> reminders {
         get {
             _reminders = Services.Store.instance ().get_reminders_by_item (this);
+            if (staged_reminders != null && _reminders.size == 0) {
+                foreach (var r in staged_reminders) {
+                    _reminders.add (r);
+                }
+            }
             return _reminders;
         }
     }
@@ -2447,7 +2454,9 @@ public class Objects.Item : Objects.BaseObject {
     public void add_reminder_events (Objects.Reminder reminder) {
         Services.Store.instance ().reminder_added (reminder);
         Services.Store.instance ().reminders.add (reminder);
-        reminder.item.reminder_added (reminder);
+        if (reminder.item != null) {
+            reminder.item.reminder_added (reminder);
+        }
         _add_reminder (reminder);
     }
 

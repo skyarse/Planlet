@@ -31,7 +31,7 @@ class PlanletApp : Application() {
         reminderScheduler = ReminderScheduler(this, preferences)
         reminderScheduler.ensureChannel()
         soundPlayer = SoundPlayer(this)
-        repository = SyncRepository(this, database.dao(), credentialStore, reminderScheduler)
+        repository = SyncRepository(this, database.dao(), credentialStore, reminderScheduler, preferences)
         SyncWorker.schedulePeriodicSync(this, preferences.settings.value.syncIntervalMinutes)
     }
 }

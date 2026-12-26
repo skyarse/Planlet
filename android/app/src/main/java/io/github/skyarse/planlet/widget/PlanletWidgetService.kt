@@ -1,9 +1,12 @@
 package io.github.skyarse.planlet.widget
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
+import io.github.skyarse.planlet.MainActivity
 import io.github.skyarse.planlet.PlanletApp
 import io.github.skyarse.planlet.R
 import io.github.skyarse.planlet.data.TaskEntity
@@ -70,17 +73,51 @@ private class PlanletWidgetFactory(
         }
         views.setTextViewText(R.id.widget_item_meta, metaParts.joinToString(" · "))
 
-        val openFill = Intent().apply {
-            putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
-            putExtra(PlanletWidgetProvider.EXTRA_WIDGET_ACTION, PlanletWidgetProvider.SUB_ACTION_OPEN)
-        }
-        views.setOnClickFillInIntent(R.id.widget_item_body, openFill)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val baseReqCode = (task.id.hashCode() and 0x3fffffff) * 2
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
+            }
+            val openPi = PendingIntent.getActivity(
+                context,
+                baseReqCode,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickResponse(
+                R.id.widget_item_body,
+                RemoteViews.RemoteResponse.fromPendingIntent(openPi)
+            )
 
-        val completeFill = Intent().apply {
-            putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
-            putExtra(PlanletWidgetProvider.EXTRA_WIDGET_ACTION, PlanletWidgetProvider.SUB_ACTION_COMPLETE)
+            val completeIntent = Intent(context, WidgetActionReceiver::class.java).apply {
+                action = PlanletWidgetProvider.ACTION_ITEM_CLICK
+                putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
+                putExtra(PlanletWidgetProvider.EXTRA_WIDGET_ACTION, PlanletWidgetProvider.SUB_ACTION_COMPLETE)
+            }
+            val completePi = PendingIntent.getBroadcast(
+                context,
+                baseReqCode + 1,
+                completeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickResponse(
+                R.id.widget_item_check,
+                RemoteViews.RemoteResponse.fromPendingIntent(completePi)
+            )
+        } else {
+            val openFill = Intent().apply {
+                putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
+                putExtra(PlanletWidgetProvider.EXTRA_WIDGET_ACTION, PlanletWidgetProvider.SUB_ACTION_OPEN)
+            }
+            views.setOnClickFillInIntent(R.id.widget_item_body, openFill)
+
+            val completeFill = Intent().apply {
+                putExtra(ReminderScheduler.EXTRA_TASK_ID, task.id)
+                putExtra(PlanletWidgetProvider.EXTRA_WIDGET_ACTION, PlanletWidgetProvider.SUB_ACTION_COMPLETE)
+            }
+            views.setOnClickFillInIntent(R.id.widget_item_check, completeFill)
         }
-        views.setOnClickFillInIntent(R.id.widget_item_check, completeFill)
         return views
     }
 

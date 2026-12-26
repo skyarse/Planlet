@@ -85,7 +85,9 @@ public class Widgets.ReminderPicker.ReminderPicker : Gtk.Popover {
 
         signal_map[closed.connect (() => {
             navigation_view.pop ();
-            submit_button.is_loading = false;
+            if (submit_button != null) {
+                submit_button.is_loading = false;
+            }
         })] = this;
     }
 
@@ -296,12 +298,17 @@ public class Widgets.ReminderPicker.ReminderPicker : Gtk.Popover {
         }
 
         navigation_view.pop ();
-        submit_button.is_loading = false;
+        if (submit_button != null) {
+            submit_button.is_loading = false;
+        }
     }
 
-    private bool has_reminder_at (GLib.DateTime datetime) {
+    private bool has_reminder_at (GLib.DateTime? datetime) {
+        if (datetime == null) {
+            return false;
+        }
         foreach (Widgets.ReminderPicker.ReminderRow row in reminders_map.values) {
-            if (row.reminder.datetime.compare (datetime) == 0) {
+            if (row.reminder.datetime != null && row.reminder.datetime.compare (datetime) == 0) {
                 return true;
             }
         }

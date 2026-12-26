@@ -39,13 +39,18 @@ public class MainWindow : Adw.ApplicationWindow {
     }
 
     private void add_item_db (Objects.Item item, Gee.ArrayList<Objects.Reminder> reminders) {
+        item.staged_reminders = null;
         Services.Store.instance ().insert_item (item);
 
         if (reminders.size > 0) {
             quick_add_widget.is_loading = true;
 
             foreach (Objects.Reminder reminder in reminders) {
-                item.add_reminder (reminder);
+                reminder.item_id = item.id;
+                if (reminder.id == "") {
+                    reminder.id = Util.get_default ().generate_id (reminder);
+                }
+                Services.Store.instance ().insert_reminder (reminder);
             }
 
             quick_add_widget.is_loading = false;

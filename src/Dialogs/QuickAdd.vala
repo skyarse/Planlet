@@ -91,12 +91,15 @@ public class Dialogs.QuickAdd : Adw.Dialog {
     }
 
     private void add_item_db (Objects.Item item, Gee.ArrayList<Objects.Reminder> reminders) {
+        item.staged_reminders = null;
         Services.Store.instance ().insert_item (item);
 
         foreach (Objects.Reminder reminder in reminders) {
-            if (Services.Database.get_default ().insert_reminder (reminder)) {
-                Services.Store.instance ().reminders.add (reminder);
+            reminder.item_id = item.id;
+            if (reminder.id == "") {
+                reminder.id = Util.get_default ().generate_id (reminder);
             }
+            Services.Store.instance ().insert_reminder (reminder);
         }
 
         if (Services.Settings.get_default ().get_boolean ("automatic-reminders-enabled") && item.has_time) {

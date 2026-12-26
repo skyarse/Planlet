@@ -862,9 +862,11 @@ public class Layouts.QuickAddCore : Adw.Bin {
                 var pending_reminders = reminder_button.reminders ();
                 foreach (var r in pending_reminders) {
                     r.item_id = item.id;
-                    r.id = Util.get_default ().generate_id (r);
-                    item.add_reminder_events (r);
+                    if (r.id == "") {
+                        r.id = Util.get_default ().generate_id (r);
+                    }
                 }
+                item.staged_reminders = pending_reminders;
                 var offline_q = Services.CalDAV.OfflineQueue.get_default ();
                 if (offline_q.is_offline) {
                     is_loading = false;
@@ -885,6 +887,7 @@ public class Layouts.QuickAddCore : Adw.Bin {
                         _add_item (item);
                         offline_q.enqueue_create (item);
                     } else {
+                        item.staged_reminders = null;
                         error (response);
                     }
                 });

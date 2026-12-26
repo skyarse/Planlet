@@ -106,6 +106,9 @@ interface PlanletDao {
     @Query("UPDATE tasks SET sectionId = :sectionId, parentId = NULL WHERE id = :taskId")
     suspend fun attachTaskToSection(taskId: String, sectionId: String)
 
+    @Query("UPDATE tasks SET pendingSync = 0 WHERE id = :taskId")
+    suspend fun clearTaskPendingSync(taskId: String)
+
     // Pending offline operations
     @Query("SELECT * FROM pending_ops ORDER BY id ASC")
     fun observePendingOps(): Flow<List<PendingOpEntity>>
@@ -130,6 +133,9 @@ interface PlanletDao {
 
     @Query("UPDATE pending_ops SET retryCount = retryCount + 1, lastError = :error WHERE id = :id")
     suspend fun markPendingOpFailed(id: Long, error: String)
+
+    @Query("UPDATE pending_ops SET targetProjectId = :newProjectId WHERE targetProjectId = :oldProjectId")
+    suspend fun retargetPendingOps(oldProjectId: String, newProjectId: String)
 
     @Transaction
     suspend fun deleteProjectCascade(projectId: String) {
