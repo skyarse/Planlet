@@ -249,11 +249,35 @@ class CalDavClient(
         return RemoteResource(icalUrl = url, etag = resp.etag, vtodoContent = resp.body)
     }
 
+    internal data class TaskUpload(val body: String, val etag: String, val merged: VtodoTaskInput? = null)
+
+    // Null means the caller must keep the local operation queued for conflict resolution.
+    internal fun putTask(url: String, input: VtodoTaskInput, etag: String): TaskUpload? {
+        val body = VtodoCodec.serializeTask(input)
+        try {
+            return TaskUpload(body, putVtodo(url, body, etag))
+        } catch (e: CalDavHttpException) {
+            if (e.statusCode != 412) throw e
+        }
+        val remote = try {
+            getVtodo(url)
+        } catch (e: CalDavHttpException) {
+            if (e.statusCode == 404 || e.statusCode == 410) return null
+            throw e
+        }
+        if (remote.etag.isBlank()) return null
+        val merged = VtodoCodec.mergeTask(input, remote.vtodoContent) ?: return null
+        val mergedBody = VtodoCodec.serializeTask(merged)
+        return TaskUpload(mergedBody, putVtodo(url, mergedBody, remote.etag), merged)
+    }
+
     fun putVtodo(url: String, vtodoBody: String, ifMatchEtag: String? = null): String {
         val extra = mutableMapOf<String, String>()
         val norm = DavXml.normalizeEtag(ifMatchEtag)
         if (norm.isNotEmpty()) {
             extra["If-Match"] = norm
+        } else {
+            extra["If-None-Match"] = "*"
         }
         val resp = send("PUT", url, vtodoBody, ICAL_MEDIA, extraHeaders = extra)
         if (resp.code !in listOf(200, 201, 204)) {

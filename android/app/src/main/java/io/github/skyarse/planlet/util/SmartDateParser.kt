@@ -95,7 +95,7 @@ object SmartDateParser {
         """(?i)(?:^|\s)(?:(\d{1,2})\s+(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)|(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\s+(\d{1,2}))(?:\s+(\d{4}))?(?=$|\s|[,.;!?])"""
     )
     private val NUMERIC_DATE_REGEX = Regex(
-        """(?:^|\s)(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(?=$|\s|[,.;!?])"""
+        """(?:^|\s)(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(?!\.\d)(?=$|\s|[,.;!?])"""
     )
 
     fun parse(input: String, today: LocalDate = LocalDate.now()): SmartDateMatch? {

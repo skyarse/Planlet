@@ -3,7 +3,9 @@ package io.github.skyarse.planlet.util
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -20,7 +22,8 @@ data class RecurrenceAdvance(
  * matching desktop Planlet's RRULE semantics (FREQ, INTERVAL, BYDAY, BYMONTHDAY=-1, COUNT, UNTIL).
  */
 object RecurrenceEngine {
-    private val UNTIL_DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US)
+    private val UNTIL_DATE_FMT = DateTimeFormatter.BASIC_ISO_DATE
+    private val UNTIL_TIME_FMT = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss", Locale.US)
 
     fun computeNextOccurrence(
         rrule: String,
@@ -50,7 +53,27 @@ object RecurrenceEngine {
             // Final occurrence was just completed
             return null
         }
-        val untilDate = parts["UNTIL"]?.let { parseUntilDate(it) }
+        val until = parts["UNTIL"]
+        val untilDate = until?.takeIf { it.length == 8 }?.let {
+            runCatching { LocalDate.parse(it, UNTIL_DATE_FMT) }.getOrNull() ?: return null
+        }
+        val untilInstant = until?.takeIf { it.length != 8 }?.let {
+            runCatching {
+                val end = LocalDateTime.parse(it.removeSuffix("Z"), UNTIL_TIME_FMT)
+                end.atZone(if (it.endsWith("Z")) ZoneOffset.UTC else zone).toInstant()
+            }.getOrNull() ?: return null
+        }
+        val weekdays = parts["BYDAY"]?.split(',')?.map { code ->
+            val day = DayOfWeek.values().firstOrNull { it.name.take(2) == code.takeLast(2) } ?: return null
+            val ordinal = if (code.length == 2) 0 else {
+                if (freq != "MONTHLY") return null
+                code.dropLast(2).toIntOrNull()?.takeIf { it != 0 && it in -5..5 } ?: return null
+            }
+            day to ordinal
+        }.orEmpty()
+        val days = weekdays.map { it.first }.distinct().sortedBy { it.value }
+        if (days.isNotEmpty() && freq !in listOf("DAILY", "WEEKLY", "MONTHLY")) return null
+        if ("BYMONTHDAY" in parts && freq != "MONTHLY") return null
 
         val baseDate = try {
             if (!currentDueDateIso.isNullOrBlank()) LocalDate.parse(currentDueDateIso) else today
@@ -82,6 +105,7 @@ object RecurrenceEngine {
                 baseZdt.plusMinutes(interval.toLong())
             }
             val nextDate = nextZdt.toLocalDate()
+            if (untilInstant != null && nextZdt.toInstant().isAfter(untilInstant)) return null
             if (untilDate != null && nextDate.isAfter(untilDate)) {
                 return null
             }
@@ -94,9 +118,10 @@ object RecurrenceEngine {
         }
 
         val nextDate = when (freq) {
-            "DAILY" -> baseDate.plusDays(interval.toLong())
-            "WEEKLY" -> nextWeeklyDate(baseDate, interval, parts["BYDAY"])
-            "MONTHLY" -> nextMonthlyDate(baseDate, interval, parts["BYMONTHDAY"])
+            "DAILY" -> (1..7).asSequence().map { baseDate.plusDays(interval.toLong() * it) }
+                .firstOrNull { days.isEmpty() || it.dayOfWeek in days } ?: return null
+            "WEEKLY" -> nextWeeklyDate(baseDate, interval, days)
+            "MONTHLY" -> nextMonthlyDate(baseDate, interval, parts["BYMONTHDAY"], weekdays) ?: return null
             "YEARLY" -> baseDate.plusYears(interval.toLong())
             else -> return null
         }
@@ -111,6 +136,7 @@ object RecurrenceEngine {
             nextDate.atStartOfDay(zone).toInstant().toEpochMilli()
         }
 
+        if (untilInstant != null && Instant.ofEpochMilli(nextEpochMs).isAfter(untilInstant)) return null
         return RecurrenceAdvance(
             nextDueDateIso = nextDate.toString(),
             nextDueEpochMs = nextEpochMs,
@@ -118,23 +144,7 @@ object RecurrenceEngine {
         )
     }
 
-    private fun nextWeeklyDate(baseDate: LocalDate, interval: Int, byDay: String?): LocalDate {
-        if (byDay.isNullOrBlank()) {
-            return baseDate.plusWeeks(interval.toLong())
-        }
-        val days = byDay.split(',').mapNotNull { token ->
-            when (token.trim().takeLast(2)) {
-                "MO" -> DayOfWeek.MONDAY
-                "TU" -> DayOfWeek.TUESDAY
-                "WE" -> DayOfWeek.WEDNESDAY
-                "TH" -> DayOfWeek.THURSDAY
-                "FR" -> DayOfWeek.FRIDAY
-                "SA" -> DayOfWeek.SATURDAY
-                "SU" -> DayOfWeek.SUNDAY
-                else -> null
-            }
-        }.distinct().sortedBy { it.value }
-
+    private fun nextWeeklyDate(baseDate: LocalDate, interval: Int, days: List<DayOfWeek>): LocalDate {
         if (days.isEmpty()) return baseDate.plusWeeks(interval.toLong())
 
         // Look for a later matching day within the same ISO week (Mon..Sun)
@@ -149,25 +159,32 @@ object RecurrenceEngine {
         return targetWeekStart.plusDays((days.first().value - DayOfWeek.MONDAY.value).toLong())
     }
 
-    private fun nextMonthlyDate(baseDate: LocalDate, interval: Int, byMonthDay: String?): LocalDate {
-        val shifted = baseDate.plusMonths(interval.toLong())
-        if (byMonthDay == "-1") {
-            return shifted.withDayOfMonth(shifted.lengthOfMonth())
-        }
-        val dayNum = byMonthDay?.split(',')?.firstOrNull()?.trim()?.toIntOrNull()
-        if (dayNum != null && dayNum in 1..31) {
-            return shifted.withDayOfMonth(dayNum.coerceAtMost(shifted.lengthOfMonth()))
-        }
-        return shifted
-    }
+    private fun nextMonthlyDate(
+        base: LocalDate, interval: Int, byMonthDay: String?, weekdays: List<Pair<DayOfWeek, Int>>
+    ): LocalDate? {
+        val dates = byMonthDay?.split(',')?.map {
+            it.toIntOrNull()?.takeIf { day -> day != 0 && day in -31..31 } ?: return null
+        }.orEmpty()
+        if (dates.isEmpty() && weekdays.isEmpty()) return base.plusMonths(interval.toLong())
 
-    private fun parseUntilDate(raw: String): LocalDate? {
-        val digits = raw.take(8)
-        if (digits.length != 8 || !digits.all { it.isDigit() }) return null
-        return try {
-            LocalDate.parse(digits, UNTIL_DATE_FMT)
-        } catch (_: Exception) {
-            null
+        // A single day retains Planlet's end-of-short-month fallback.
+        val start = if (dates.size == 1 && weekdays.isEmpty()) 1 else 0
+        for (step in start..4800) {
+            val month = base.withDayOfMonth(1).plusMonths(step.toLong() * interval)
+            val length = month.lengthOfMonth()
+            val candidates = if (dates.isEmpty()) (1..length).toList() else dates.map {
+                if (it < 0) length + 1 + it else if (start == 1) it.coerceAtMost(length) else it
+            }.sorted()
+            for (day in candidates) {
+                if (day !in 1..length) continue
+                val date = month.withDayOfMonth(day)
+                if (date <= base) continue
+                if (weekdays.isEmpty() || weekdays.any { (weekday, ordinal) ->
+                        date.dayOfWeek == weekday && (ordinal == 0 ||
+                            ordinal == (day - 1) / 7 + 1 || ordinal == -((length - day) / 7 + 1))
+                    }) return date
+            }
         }
+        return null
     }
 }

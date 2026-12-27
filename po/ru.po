@@ -958,7 +958,7 @@ msgstr "ОК"
 
 #: core/Utils/Util.vala:584
 msgid "On This Computer"
-msgstr "На Этом Компьютере"
+msgstr "На этом компьютере"
 
 #: core/Utils/Util.vala:609
 msgid "Meet Planlet"
@@ -2443,7 +2443,7 @@ msgstr "Файл базы данных не существует."
 
 #: src/Dialogs/Preferences/Pages/Backup.vala:369
 msgid "Selected file is invalid"
-msgstr "Выбранный файл недействителен"
+msgstr "Некорректный файл"
 
 #: src/Dialogs/Preferences/Pages/Backup.vala:467
 msgid "Download"
@@ -2461,7 +2461,7 @@ msgstr "Источники"
 
 #: src/Dialogs/Preferences/Pages/Backup.vala:627
 msgid "To-Dos"
-msgstr "Задания"
+msgstr "Задачи"
 
 #: src/Dialogs/Preferences/Pages/Backup.vala:688
 msgid "This will replace all your current data"
@@ -4189,7 +4189,7 @@ msgstr "Planlet — Быстрое добавление"
 
 #: src/Dialogs/Preferences/Pages/General.vala:36
 msgid "System Default"
-msgstr "Системный"
+msgstr "Как в системе"
 
 #: src/Dialogs/Preferences/Pages/General.vala:48
 msgid "Language"
@@ -4330,6 +4330,217 @@ msgstr "%d / %d задач"
 #: src/Dialogs/Shortcuts.vala:142
 msgid "No results found"
 msgstr "Ничего не найдено"
+
+msgid "Planlet"
+msgstr "Planlet"
+
+msgid "Show help options"
+msgstr "Показать справку"
+
+#, c-format
+msgid "Usage: %s [OPTIONS] %s\n\n"
+msgstr "Использование: %s [ПАРАМЕТРЫ] %s\n\n"
+
+msgid "Options:\n"
+msgstr "Параметры:\n"
+
+msgid "Error: No command specified\n"
+msgstr "Ошибка: не указана команда\n"
+
+#, c-format
+msgid "Usage: %s <command> [OPTIONS]\n"
+msgstr "Использование: %s <команда> [ПАРАМЕТРЫ]\n"
+
+msgid "Commands: add, list, update, list-projects, backup\n"
+msgstr "Команды: add, list, update, list-projects, backup\n"
+
+#, c-format
+msgid "Run '%s --help' for more information\n"
+msgstr "Для получения справки выполните «%s --help»\n"
+
+#, c-format
+msgid "Error: Unknown command '%s'\n"
+msgstr "Ошибка: неизвестная команда «%s»\n"
+
+msgid "Available commands: add, list, update, list-projects, backup\n"
+msgstr "Доступные команды: add, list, update, list-projects, backup\n"
+
+#, c-format
+msgid "Error: %s\n"
+msgstr "Ошибка: %s\n"
+
+msgid "Project name (defaults to inbox)"
+msgstr "Название проекта (по умолчанию «Входящие»)"
+
+msgid "Project ID (preferred over name)"
+msgstr "ID проекта (приоритетнее названия)"
+
+msgid "- List tasks from a project"
+msgstr "- Показать задачи проекта"
+
+msgid "Task content (required)"
+msgstr "Название задачи (обязательно)"
+
+msgid "Section name"
+msgstr "Название раздела"
+
+msgid "Section ID (preferred over name)"
+msgstr "ID раздела (приоритетнее названия)"
+
+msgid "Parent task ID (creates a subtask)"
+msgstr "ID родительской задачи (создаёт подзадачу)"
+
+msgid "Priority: 1=high, 2=medium, 3=low, 4=none (default: 4)"
+msgstr ""
+"Приоритет: 1 — высокий, 2 — средний, 3 — низкий, 4 — нет (по умолчанию 4)"
+
+msgid "Due date in YYYY-MM-DD format"
+msgstr "Срок в формате ГГГГ-ММ-ДД"
+
+msgid "Comma-separated list of label names"
+msgstr "Названия меток через запятую"
+
+msgid "Pin or unpin the task"
+msgstr "Закрепить или открепить задачу"
+
+msgid "- Add a new task to Planlet"
+msgstr "- Добавить задачу в Planlet"
+
+msgid "Task ID to update (required)"
+msgstr "ID изменяемой задачи (обязательно)"
+
+msgid "New task content"
+msgstr "Новое название задачи"
+
+msgid "New task description"
+msgstr "Новое описание задачи"
+
+msgid "Move to project by name"
+msgstr "Переместить в проект по названию"
+
+msgid "Move to project by ID (preferred over name)"
+msgstr "Переместить в проект по ID (приоритетнее названия)"
+
+msgid "New parent task ID"
+msgstr "Новый ID родительской задачи"
+
+msgid "Priority: 1=high, 2=medium, 3=low, 4=none"
+msgstr "Приоритет: 1 — высокий, 2 — средний, 3 — низкий, 4 — нет"
+
+msgid "Mark task as complete or incomplete"
+msgstr "Отметить задачу выполненной или невыполненной"
+
+msgid "- Update an existing task. Only provided fields will be changed."
+msgstr "- Изменить только указанные поля задачи"
+
+msgid "Boolean option requires 'true' or 'false'"
+msgstr "Логический параметр принимает значения true или false"
+
+msgid "Output file path (default: stdout)"
+msgstr "Путь к файлу (по умолчанию стандартный вывод)"
+
+msgid "- Export a JSON backup of all tasks and projects"
+msgstr "- Экспортировать все задачи и проекты в резервную копию JSON"
+
+#, c-format
+msgid ""
+"Usage: %s <command> [OPTIONS]\n"
+"\n"
+msgstr ""
+"Использование: %s <команда> [ПАРАМЕТРЫ]\n"
+"\n"
+
+msgid "Commands:\n"
+msgstr "Команды:\n"
+
+msgid "  add              Add a new task\n"
+msgstr "  add              Добавить задачу\n"
+
+msgid "  list             List tasks from a project\n"
+msgstr "  list             Показать задачи проекта\n"
+
+msgid "  update           Update an existing task\n"
+msgstr "  update           Изменить задачу\n"
+
+msgid "  list-projects    List all projects\n"
+msgstr "  list-projects    Показать все проекты\n"
+
+msgid ""
+"  backup           Export a JSON backup\n"
+"\n"
+msgstr ""
+"  backup           Экспортировать резервную копию JSON\n"
+"\n"
+
+#, c-format
+msgid ""
+"Run '%s <command> --help' for command-specific options\n"
+"\n"
+msgstr ""
+"Для справки по команде выполните «%s <команда> --help»\n"
+"\n"
+
+msgid "Examples:\n"
+msgstr "Примеры:\n"
+
+msgid "Error: --task-id is required\n"
+msgstr "Ошибка: укажите --task-id\n"
+
+#, c-format
+msgid "Error: Task ID '%s' not found\n"
+msgstr "Ошибка: задача с ID «%s» не найдена\n"
+
+msgid "Error: Failed to update task completion status\n"
+msgstr "Ошибка: не удалось изменить статус выполнения задачи\n"
+
+msgid "Error: Failed to save task\n"
+msgstr "Ошибка: не удалось сохранить задачу\n"
+
+#, c-format
+msgid "Backup saved to %s\n"
+msgstr "Резервная копия сохранена в %s\n"
+
+#, c-format
+msgid "Error writing backup: %s\n"
+msgstr "Ошибка записи резервной копии: %s\n"
+
+msgid "Error: Unknown command\n"
+msgstr "Ошибка: неизвестная команда\n"
+
+#, c-format
+msgid "Error: Section ID '%s' not found in project '%s'"
+msgstr "Ошибка: раздел с ID «%s» не найден в проекте «%s»"
+
+#, c-format
+msgid "Error: Section '%s' not found in project '%s'"
+msgstr "Ошибка: раздел «%s» не найден в проекте «%s»"
+
+#, c-format
+msgid "Error: Project ID '%s' not found"
+msgstr "Ошибка: проект с ID «%s» не найден"
+
+#, c-format
+msgid "Error: Project '%s' not found"
+msgstr "Ошибка: проект «%s» не найден"
+
+msgid "Error: No inbox project found"
+msgstr "Ошибка: проект «Входящие» не найден"
+
+msgid "Error: --content is required"
+msgstr "Ошибка: укажите --content"
+
+msgid "Error: --priority must be between 1 and 4"
+msgstr "Ошибка: значение --priority должно быть от 1 до 4"
+
+msgid "Error: Invalid date/time format. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS"
+msgstr "Ошибка: укажите дату в формате ГГГГ-ММ-ДД или ГГГГ-ММ-ДДTчч:мм:сс"
+
+msgid "Error: A task cannot be its own ancestor"
+msgstr "Ошибка: задача не может быть собственной подзадачей"
+
+#, c-format
+msgid "Error: Parent task ID '%s' not found"
+msgstr "Ошибка: родительская задача с ID «%s» не найдена"
 
 #~ msgid "%a, %b %-e, %Y"
 #~ msgstr "%a, %b %-e, %Y"
@@ -5262,5 +5473,5 @@ msgstr "Только ссылки в браузере (включите Sortbox,
 msgid "Failed to open ZIP backup: %s"
 msgstr "Не удалось открыть ZIP-копию: %s"
 
-msgid "Failed to restore backup; previous data was kept"
-msgstr "Не удалось восстановить резервную копию; прежние данные сохранены"
+msgid "Failed to restore backup. Previous data was kept."
+msgstr "Не удалось восстановить копию. Данные сохранены."

@@ -272,6 +272,7 @@ object VtodoCodec {
         val preservedVtodoLines = mutableListOf<String>()
         var hasCreated = false
 
+        var handledReminder = false
         if (input.existingRawVtodo.isNotBlank()) {
             val unfolded = unfoldLines(input.existingRawVtodo)
             var state = 0 // 0=before VTODO, 1=inside VTODO, 2=after VTODO
@@ -296,8 +297,25 @@ object VtodoCodec {
                         alarmBuffer.add(line)
                         if (line.equals("END:VALARM", ignoreCase = true)) {
                             inAlarm = false
-                            if (!isManagedRelativeAlarm(alarmBuffer)) {
+                            val index = alarmBuffer.indexOfFirst { alarmLine ->
+                                val prop = splitProperty(alarmLine)
+                                prop != null && prop.name.equals("TRIGGER", true) &&
+                                    !prop.params["VALUE"].equals("DATE-TIME", true) &&
+                                    parseRelativeTriggerMinutes(prop.value.trim()) != null
+                            }
+                            if (index < 0 || handledReminder) {
                                 preservedVtodoLines.addAll(alarmBuffer)
+                            } else {
+                                // Only the first relative alarm is editable in the Android UI.
+                                handledReminder = true
+                                val minutes = input.reminderMinutesBefore
+                                if (minutes != null) {
+                                    val old = alarmBuffer[index]
+                                    if (parseRelativeTriggerMinutes(old.substringAfter(':').trim()) != minutes) {
+                                        alarmBuffer[index] = old.substringBefore(':') + ":" + formatRelativeTrigger(minutes)
+                                    }
+                                    preservedVtodoLines.addAll(alarmBuffer)
+                                }
                             }
                             alarmBuffer.clear()
                         }
@@ -399,7 +417,7 @@ object VtodoCodec {
         }
         out += "X-APPLE-SORT-ORDER:${input.sortOrder}"
 
-        if (input.reminderMinutesBefore != null && !input.dueDateIso.isNullOrBlank()) {
+        if (!handledReminder && input.reminderMinutesBefore != null && !input.dueDateIso.isNullOrBlank()) {
             out += "BEGIN:VALARM"
             out += "TRIGGER:${formatRelativeTrigger(input.reminderMinutesBefore)}"
             out += "ACTION:DISPLAY"
@@ -428,16 +446,41 @@ object VtodoCodec {
         }
     }
 
-    private fun isManagedRelativeAlarm(lines: List<String>): Boolean {
-        for (line in lines) {
-            val prop = splitProperty(line) ?: continue
-            if (prop.name.equals("TRIGGER", ignoreCase = true)) {
-                val valueParam = prop.params["VALUE"]?.uppercase(Locale.US)
-                if (valueParam == "DATE-TIME") return false
-                return parseRelativeTriggerMinutes(prop.value.trim()) != null
-            }
+    /** Merge independent changes. A missing baseline or divergent edits to one field require review. */
+    fun mergeTask(local: VtodoTaskInput, remoteRaw: String): VtodoTaskInput? {
+        val base = parseFirst(local.existingRawVtodo) ?: return null
+        val remote = parseFirst(remoteRaw) ?: return null
+        if (base.uid != local.uid || remote.uid != local.uid || remote.isSection) return null
+        var conflict = false
+        fun <T> merge(before: T, ours: T, theirs: T): T {
+            if (ours == before) return theirs
+            if (theirs != before && ours != theirs) conflict = true
+            return ours
         }
-        return false
+        val due = merge(
+            Triple(base.dueDateIso, base.dueEpochMs, base.dueHasTime),
+            Triple(local.dueDateIso, local.dueEpochMs, local.dueHasTime),
+            Triple(remote.dueDateIso, remote.dueEpochMs, remote.dueHasTime)
+        )
+        val completion = merge(
+            base.checked to base.completedAtEpochMs, local.checked to local.completedAtEpochMs,
+            remote.checked to remote.completedAtEpochMs
+        )
+        val result = local.copy(
+            title = merge(base.title, local.title, remote.title),
+            description = merge(base.description, local.description, remote.description),
+            dueDateIso = due.first, dueEpochMs = due.second, dueHasTime = due.third,
+            checked = completion.first, completedAtEpochMs = completion.second,
+            priority = merge(base.priority, local.priority, remote.priority),
+            pinned = merge(base.pinned, local.pinned, remote.pinned),
+            labels = merge(base.labels, local.labels, remote.labels),
+            parentOrSectionId = merge(base.relatedParentId, local.parentOrSectionId, remote.relatedParentId),
+            rrule = merge(base.rrule, local.rrule, remote.rrule),
+            sortOrder = merge(base.sortOrder, local.sortOrder, remote.sortOrder),
+            reminderMinutesBefore = merge(base.reminderMinutesBefore, local.reminderMinutesBefore, remote.reminderMinutesBefore),
+            existingRawVtodo = remoteRaw
+        )
+        return result.takeUnless { conflict }
     }
 
     fun icalToPlanletPriority(icalPriority: Int): Int = when {

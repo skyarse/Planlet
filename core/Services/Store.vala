@@ -706,7 +706,7 @@ public class Services.Store : GLib.Object {
      *  Items
      */
 
-    public void insert_item (Objects.Item item, bool insert = true, bool persist = true) {
+    public bool insert_item (Objects.Item item, bool insert = true, bool persist = true) {
         var list = items;
         if (!persist || Services.Database.get_default ().insert_item (item)) {
             clear_project_cache (item.project_id);
@@ -729,8 +729,9 @@ public class Services.Store : GLib.Object {
                     item.project.item_added (item);
                 }
             }
-
+            return true;
         }
+        return false;
     }
 
     public bool insert_items_transaction (Gee.ArrayList<Objects.Item> items, bool insert = true) {
@@ -749,7 +750,7 @@ public class Services.Store : GLib.Object {
     }
 
 
-    public void update_item (Objects.Item item, string update_id = "") {
+    public bool update_item (Objects.Item item, string update_id = "") {
         if (Services.Database.get_default ().update_item (item, update_id)) {
             
             if (item.parent_id != "" && item.parent != null) {
@@ -759,7 +760,9 @@ public class Services.Store : GLib.Object {
             index_item_ical_url (item);
             item.updated (update_id);
             item_updated (item, update_id);
+            return true;
         }
+        return false;
     }
 
     public void update_item_pin (Objects.Item item) {
@@ -801,7 +804,7 @@ public class Services.Store : GLib.Object {
         }
     }
 
-    public void move_item (Objects.Item item, string old_project_id = "", string old_section_id = "", string old_parent_id = "") {
+    public bool move_item (Objects.Item item, string old_project_id = "", string old_section_id = "", string old_parent_id = "") {
         if (Services.Database.get_default ().move_item (item)) {
             _items_by_project_cache.unset (old_project_id);
             _items_by_project_cache.unset (item.project_id);
@@ -809,7 +812,7 @@ public class Services.Store : GLib.Object {
 
             foreach (Objects.Item subitem in get_subitems (item)) {
                 subitem.project_id = item.project_id;
-                move_item (subitem);
+                if (!move_item (subitem)) return false;
             }
 
             var current_section = get_section (item.section_id);
@@ -835,7 +838,9 @@ public class Services.Store : GLib.Object {
             item.updated ();
             item_updated (item, "");
             item_moved (item, old_project_id, old_section_id, old_parent_id);
+            return true;
         }
+        return false;
     }
 
     public void complete_item (Objects.Item item, bool old_checked, bool complete_subitems = true) {
@@ -1330,14 +1335,16 @@ public class Services.Store : GLib.Object {
      *   Labels
      */
 
-    public void insert_label (Objects.Label label) {
+    public bool insert_label (Objects.Label label) {
         var list = labels;
         if (Services.Database.get_default ().insert_label (label)) {
             label.connect_store_signals ();
             list.add (label);
             _labels_by_id[label.id] = label;
             label_added (label);
+            return true;
         }
+        return false;
     }
 
     public void delete_label (Objects.Label label) {

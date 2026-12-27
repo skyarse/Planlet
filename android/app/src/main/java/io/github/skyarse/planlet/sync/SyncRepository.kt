@@ -1,6 +1,9 @@
 package io.github.skyarse.planlet.sync
 
 import android.content.Context
+import io.github.skyarse.planlet.R
+import io.github.skyarse.planlet.util.LocaleHelper
+import java.io.IOException
 import io.github.skyarse.planlet.caldav.CalDavClient
 import io.github.skyarse.planlet.caldav.CalDavHttpException
 import io.github.skyarse.planlet.caldav.DavXml
@@ -576,7 +579,7 @@ class SyncRepository(
         val activeProjects = mutableListOf<ProjectEntity>()
         for ((index, remote) in remoteProjects.withIndex()) {
             val canon = DavXml.canonicalizeUrl(remote.calendarUrl, trailingSlash = true)
-            val existing = dao.getProjectByUrl(canon) ?: dao.getProject(canon)
+            val existing = localProjects.firstOrNull { DavXml.canonicalizeUrl(it.calendarUrl, trailingSlash = true) == canon }
             val project = if (existing != null) {
                 existing.copy(
                     name = remote.name,
@@ -588,7 +591,7 @@ class SyncRepository(
                 )
             } else {
                 ProjectEntity(
-                    id = canon,
+                    id = if (dao.getProject(canon) == null) canon else UUID.randomUUID().toString(),
                     accountId = account.id,
                     name = remote.name,
                     description = remote.description,
@@ -642,20 +645,21 @@ class SyncRepository(
                                 colorHex = project.colorHex.ifBlank { "#2563EB" }
                             )
                             val canon = DavXml.canonicalizeUrl(calUrl, trailingSlash = true)
-                            val migrated = project.copy(id = canon, calendarUrl = canon)
+                            val targetId = if (dao.getProject(canon) == null) canon else project.id
+                            val migrated = project.copy(id = targetId, calendarUrl = canon)
                             dao.upsertProject(migrated)
                             // Re-parent any tasks/sections/pending ops created offline under the temporary project id
-                            if (project.id != canon) {
+                            if (project.id != targetId) {
                                 for (s in dao.getSectionsByProject(project.id)) {
-                                    dao.upsertSection(s.copy(projectId = canon))
+                                    dao.upsertSection(s.copy(projectId = targetId))
                                 }
                                 for (t in dao.getTasksByProject(project.id)) {
-                                    dao.upsertTask(t.copy(projectId = canon))
+                                    dao.upsertTask(t.copy(projectId = targetId))
                                 }
-                                dao.retargetPendingOps(project.id, canon)
+                                dao.retargetPendingOps(project.id, targetId)
                                 dao.deleteProjectById(project.id)
-                                migrateProjectPreferences(project.id, canon)
-                                _projectIdMigrations.tryEmit(project.id to canon)
+                                migrateProjectPreferences(project.id, targetId)
+                                _projectIdMigrations.tryEmit(project.id to targetId)
                             }
                         }
                     }
@@ -680,7 +684,7 @@ class SyncRepository(
                         val section = dao.getSection(op.entityId)
                         val project = section?.let { dao.getProject(it.projectId) }
                         if (section != null && project != null && project.calendarUrl.isNotBlank()) {
-                            pushSectionWithConflictRetry(client, project, section)
+                            pushSection(client, project, section)
                         }
                     }
                     PendingOpType.DELETE_SECTION -> {
@@ -700,7 +704,7 @@ class SyncRepository(
                         val targetProject = dao.getProject(op.targetProjectId)
                         if (task != null && targetProject != null && targetProject.calendarUrl.isNotBlank()) {
                             val destUrl = "${targetProject.calendarUrl}${task.id}.ics"
-                            val body = serializeTask(task)
+                            val body = VtodoCodec.serializeTask(taskInput(task))
                             val movedEtag = if (op.icalUrl.isNotBlank() && op.icalUrl != destUrl) {
                                 client.moveVtodo(op.icalUrl, destUrl, body)
                             } else {
@@ -725,8 +729,7 @@ class SyncRepository(
                 dao.deletePendingOp(op.id)
             } catch (e: CalDavHttpException) {
                 val isPermanentHttp = e.statusCode in listOf(400, 403, 404, 405, 410)
-                val isStuckConflict = e.statusCode == 412 && op.retryCount >= 3
-                if (isPermanentHttp || isStuckConflict) {
+                if (isPermanentHttp) {
                     // Non-retryable rejection: drop op, clear pendingSync only if no newer local mutation is queued
                     dao.deletePendingOp(op.id)
                     if ((op.opType == PendingOpType.UPSERT_TASK || op.opType == PendingOpType.MOVE_TASK) &&
@@ -749,23 +752,18 @@ class SyncRepository(
         return firstDroppedError
     }
 
-    private suspend fun pushSectionWithConflictRetry(
+    private suspend fun pushSection(
         client: CalDavClient,
         project: ProjectEntity,
         section: SectionEntity
     ) {
         val url = section.icalUrl.ifBlank { "${project.calendarUrl}${section.id}.ics" }
-        val body = VtodoCodec.serializeSection(section.id, section.name)
+        val body = VtodoCodec.serializeSection(VtodoCodec.parseFirst(section.rawVtodo)?.uid ?: section.id, section.name)
         val newEtag = try {
             client.putVtodo(url, body, section.etag.ifBlank { null })
         } catch (e: CalDavHttpException) {
             if (e.statusCode != 412) throw e
-            val freshEtag = try {
-                client.getVtodo(url).etag.ifBlank { null }
-            } catch (getErr: CalDavHttpException) {
-                if (getErr.statusCode == 404 || getErr.statusCode == 410) null else throw getErr
-            }
-            client.putVtodo(url, body, freshEtag)
+            throw syncConflict()
         }
         val finalized = dao.finalizeSectionSync(
             sectionId = section.id,
@@ -786,30 +784,27 @@ class SyncRepository(
         task: TaskEntity
     ) {
         val url = task.icalUrl.ifBlank { "${project.calendarUrl}${task.id}.ics" }
-        val body = serializeTask(task)
-        val (pushedBody, newEtag) = try {
-            body to client.putVtodo(url, body, task.etag.ifBlank { null })
-        } catch (e: CalDavHttpException) {
-            if (e.statusCode != 412) throw e
-            // 412 Precondition Failed: fetch fresh remote VTODO & ETag, or recreate cleanly if deleted remotely (404/410)
-            try {
-                val remote = client.getVtodo(url)
-                val bodyWithRemote = serializeTask(task.copy(rawVtodo = remote.vtodoContent))
-                bodyWithRemote to client.putVtodo(url, bodyWithRemote, remote.etag.ifBlank { null })
-            } catch (getErr: CalDavHttpException) {
-                if (getErr.statusCode == 404 || getErr.statusCode == 410) {
-                    body to client.putVtodo(url, body, null)
-                } else {
-                    throw getErr
-                }
-            }
+        val upload = client.putTask(url, taskInput(task), task.etag) ?: throw syncConflict()
+        val mergedTask = upload.merged?.let { merged ->
+            val ids = calendarIds(project.id)
+            val related = merged.parentOrSectionId?.let { ids.localId(it) }
+            val section = related?.takeIf { dao.getSection(it)?.projectId == project.id }
+            task.copy(
+                title = merged.title, description = merged.description, priority = merged.priority,
+                dueDateIso = merged.dueDateIso, dueEpochMs = merged.dueEpochMs, dueHasTime = merged.dueHasTime,
+                checked = merged.checked, completedAtEpochMs = merged.completedAtEpochMs,
+                pinned = merged.pinned, labelsCsv = merged.labels.joinToString(","),
+                sectionId = section, parentId = if (section == null) related else null,
+                rrule = merged.rrule, sortOrder = merged.sortOrder, reminderMinutesBefore = merged.reminderMinutesBefore
+            )
         }
         val finalized = dao.finalizeTaskSync(
             taskId = task.id,
             expectedUpdatedAtEpochMs = task.updatedAtEpochMs,
             icalUrl = url,
-            etag = newEtag,
-            rawVtodo = pushedBody
+            etag = upload.etag,
+            rawVtodo = upload.body,
+            mergedTask = mergedTask
         )
         if (!finalized) {
             if (dao.getTask(task.id) == null) {
@@ -828,11 +823,15 @@ class SyncRepository(
         val existingTasks = dao.getTasksByProject(project.id)
         val existingSections = dao.getSectionsByProject(project.id)
 
+        val ids = CalendarIds(project.id, existingTasks, existingSections)
+        val tasksByUrl = existingTasks.associateBy { it.icalUrl }
+        val sectionsByUrl = existingSections.associateBy { it.icalUrl }
+
         // Initial load: single REPORT fetches all VTODOs at once
         if (existingTasks.isEmpty() && existingSections.isEmpty() && project.syncToken.isBlank()) {
             val resources = client.fetchAllVtodos(project.calendarUrl)
             for (res in resources) {
-                upsertRemoteResource(project.id, res.icalUrl, res.etag, res.vtodoContent)
+                upsertRemoteResource(project.id, ids, res.icalUrl, res.etag, res.vtodoContent)
             }
             resolveOutOfOrderSectionLinks(project.id)
             val token = client.fetchProjectSyncToken(project.calendarUrl)
@@ -847,17 +846,17 @@ class SyncRepository(
             try {
                 val delta = client.syncCollection(project.calendarUrl, project.syncToken)
                 for (deletedUrl in delta.deletedUrls) {
-                    deleteLocalByUrl(deletedUrl)
+                    deleteLocalResource(tasksByUrl[deletedUrl], sectionsByUrl[deletedUrl])
                 }
                 for (entry in delta.updatedUrls) {
-                    val localTask = dao.getTaskByIcalUrl(entry.icalUrl)
+                    val localTask = tasksByUrl[entry.icalUrl]
                     if (localTask != null && localTask.pendingSync) continue
                     if (localTask != null && entry.etag.isNotBlank() && localTask.etag == entry.etag) continue
-                    val localSection = dao.getSectionByIcalUrl(entry.icalUrl)
+                    val localSection = sectionsByUrl[entry.icalUrl]
                     if (localSection != null && entry.etag.isNotBlank() && localSection.etag == entry.etag) continue
 
                     val fetched = client.getVtodo(entry.icalUrl)
-                    upsertRemoteResource(project.id, fetched.icalUrl, fetched.etag.ifBlank { entry.etag }, fetched.vtodoContent)
+                    upsertRemoteResource(project.id, ids, fetched.icalUrl, fetched.etag.ifBlank { entry.etag }, fetched.vtodoContent)
                 }
                 resolveOutOfOrderSectionLinks(project.id)
                 val newToken = delta.newSyncToken ?: ""
@@ -890,14 +889,14 @@ class SyncRepository(
         }
 
         for (entry in remoteEtags) {
-            val localTask = dao.getTaskByIcalUrl(entry.icalUrl)
+            val localTask = tasksByUrl[entry.icalUrl]
             if (localTask != null && localTask.pendingSync) continue
             if (localTask != null && entry.etag.isNotBlank() && localTask.etag == entry.etag) continue
-            val localSection = dao.getSectionByIcalUrl(entry.icalUrl)
+            val localSection = sectionsByUrl[entry.icalUrl]
             if (localSection != null && entry.etag.isNotBlank() && localSection.etag == entry.etag) continue
 
             val fetched = client.getVtodo(entry.icalUrl)
-            upsertRemoteResource(project.id, fetched.icalUrl, fetched.etag.ifBlank { entry.etag }, fetched.vtodoContent)
+            upsertRemoteResource(project.id, ids, fetched.icalUrl, fetched.etag.ifBlank { entry.etag }, fetched.vtodoContent)
         }
         resolveOutOfOrderSectionLinks(project.id)
         val token = client.fetchProjectSyncToken(project.calendarUrl)
@@ -906,19 +905,28 @@ class SyncRepository(
         }
     }
 
+    private fun syncConflict() = IOException(
+        LocaleHelper.localizeContext(context, preferences.settings.value.language).getString(R.string.caldav_conflict)
+    )
+
+    private suspend fun calendarIds(projectId: String) =
+        CalendarIds(projectId, dao.getTasksByProject(projectId), dao.getSectionsByProject(projectId))
+
     private suspend fun upsertRemoteResource(
         projectId: String,
+        ids: CalendarIds,
         icalUrl: String,
         etag: String,
         vtodoContent: String
     ) {
         val parsedList = VtodoCodec.parseAll(vtodoContent)
         for (parsed in parsedList) {
+            val localId = ids.localId(parsed.uid)
             if (parsed.isSection) {
-                val existing = dao.getSection(parsed.uid)
+                val existing = dao.getSection(localId)
                 dao.upsertSection(
                     SectionEntity(
-                        id = parsed.uid,
+                        id = localId,
                         projectId = projectId,
                         name = parsed.title,
                         icalUrl = icalUrl,
@@ -928,13 +936,13 @@ class SyncRepository(
                     )
                 )
             } else {
-                val existing = dao.getTask(parsed.uid)
+                val existing = dao.getTask(localId)
                 if (existing != null && existing.pendingSync) continue
-                val related = parsed.relatedParentId
+                val related = parsed.relatedParentId?.let { ids.localId(it) }
                 val relatedIsSection = related != null && dao.getSection(related) != null
                 dao.upsertTask(
                     TaskEntity(
-                        id = parsed.uid,
+                        id = localId,
                         projectId = projectId,
                         sectionId = if (relatedIsSection) related else null,
                         parentId = if (!relatedIsSection) related else null,
@@ -963,14 +971,13 @@ class SyncRepository(
         }
     }
 
-    private suspend fun deleteLocalByUrl(url: String) {
-        val task = dao.getTaskByIcalUrl(url)
+    private suspend fun deleteLocalResource(previous: TaskEntity?, section: SectionEntity?) {
+        val task = previous?.let { dao.getTask(it.id) }
         if (task != null && !task.pendingSync) {
             reminderScheduler.cancelForTask(task.id)
             dao.deleteTaskById(task.id)
             return
         }
-        val section = dao.getSectionByIcalUrl(url)
         if (section != null) {
             dao.clearSectionForTasks(section.id)
             dao.deleteSectionById(section.id)
@@ -988,9 +995,14 @@ class SyncRepository(
         }
     }
 
-    private fun serializeTask(task: TaskEntity): String = VtodoCodec.serializeTask(
-        VtodoTaskInput(
-            uid = task.id,
+    private suspend fun taskInput(task: TaskEntity): VtodoTaskInput {
+        val parentUid = task.parentId?.takeIf { it.isNotBlank() }?.let {
+            dao.getTask(it)?.let { parent -> VtodoCodec.parseFirst(parent.rawVtodo)?.uid ?: parent.id }
+        } ?: task.sectionId?.takeIf { it.isNotBlank() }?.let {
+            dao.getSection(it)?.let { section -> VtodoCodec.parseFirst(section.rawVtodo)?.uid ?: section.id }
+        }
+        return VtodoTaskInput(
+            uid = VtodoCodec.parseFirst(task.rawVtodo)?.uid ?: task.id,
             title = task.title,
             description = task.description,
             dueDateIso = task.dueDateIso,
@@ -1001,12 +1013,29 @@ class SyncRepository(
             completedAtEpochMs = task.completedAtEpochMs,
             pinned = task.pinned,
             labels = task.labelsList(),
-            parentOrSectionId = task.parentId?.takeIf { it.isNotBlank() } ?: task.sectionId?.takeIf { it.isNotBlank() },
+            parentOrSectionId = parentUid,
             rrule = task.rrule,
             sortOrder = task.sortOrder,
             createdAtEpochMs = task.createdAtEpochMs,
             reminderMinutesBefore = task.reminderMinutesBefore,
             existingRawVtodo = task.rawVtodo
         )
-    )
+    }
+}
+
+// Existing rows keep their primary keys, including queued operations and widget links.
+// New resources and out-of-order RELATED-TO references share a calendar-scoped key.
+internal class CalendarIds(
+    private val projectId: String,
+    tasks: List<TaskEntity>,
+    sections: List<SectionEntity>
+) {
+    private val known = buildMap {
+        for (task in tasks) put(VtodoCodec.parseFirst(task.rawVtodo)?.uid ?: task.id, task.id)
+        for (section in sections) put(VtodoCodec.parseFirst(section.rawVtodo)?.uid ?: section.id, section.id)
+    }
+
+    fun localId(uid: String): String = known[uid] ?: UUID.nameUUIDFromBytes(
+        "$projectId\u0000$uid".toByteArray(Charsets.UTF_8)
+    ).toString()
 }

@@ -621,8 +621,11 @@ public class Dialogs.Preferences.Pages.Backup : Dialogs.Preferences.Pages.BasePa
         }
 
         construct {
-            var title = new Gtk.Label (_("Restore Backup")) {
+            this.title = _("Restore Backup");
+            var title = new Gtk.Label (this.title) {
                 halign = CENTER,
+                wrap = true,
+                justify = Gtk.Justification.CENTER,
                 css_classes = { "title-1" }
             };
 
@@ -740,7 +743,12 @@ public class Dialogs.Preferences.Pages.Backup : Dialogs.Preferences.Pages.BasePa
 
                 dialog.response.connect ((response) => {
                     if (response == "restore") {
-                        Services.BackupManager.get_default ().patch_backup (backup);
+                        string? failure = Services.BackupManager.get_default ().patch_backup (backup);
+                        if (failure != null) {
+                            var alert = new Adw.AlertDialog (this.title, failure);
+                            alert.add_response ("ok", _("OK"));
+                            alert.present (Planify._instance.main_window);
+                        }
                     }
                 });
             })] = confirm_button;

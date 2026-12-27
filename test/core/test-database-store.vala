@@ -109,6 +109,11 @@ void test_subtasks_move_and_cascade_delete () {
     child.content = "Child task";
     store.insert_item (child);
 
+    string? validation_error;
+    assert_false (PlanifyCLI.TaskValidator.validate_parent_id (parent.id, out validation_error, parent.id));
+    assert_false (PlanifyCLI.TaskValidator.validate_parent_id (child.id, out validation_error, parent.id));
+    assert_true (PlanifyCLI.TaskValidator.validate_parent_id (parent.id, out validation_error, child.id));
+
     var rem = new Objects.Reminder ();
     rem.id = "rem-child";
     rem.item_id = child.id;
@@ -313,6 +318,29 @@ void test_backup_export_and_zip_roundtrip () {
     assert_true (Services.BackupExporter.get_default ().export_to_zip (zip_path, out bundled));
     assert_cmpint (bundled, CompareOperator.EQ, 1);
     assert_true (Utils.ZipArchive.is_zip_file (zip_path));
+    var backup = new Objects.Backup.from_file (File.new_for_path (zip_path));
+    assert_true (backup.valid ());
+    assert_true (backup.items.size > 0);
+    backup.items[0].parent_id = backup.items[0].id;
+    assert_false (backup.valid ());
+
+    var invalid = File.new_for_path (Path.build_filename (test_tmp_root, "incomplete.json"));
+    try {
+        FileUtils.set_contents (invalid.get_path (), "{\"version\":\"2.0\"}");
+    } catch (Error e) {
+        error ("%s", e.message);
+    }
+    assert_false (new Objects.Backup.from_file (invalid).valid ());
+    assert_false (new Objects.Backup.metadata_from_file (invalid).load_full ());
+
+    var db = Services.Database.get_default ();
+    assert_false (db.clear_for_restore ());
+    assert_true (db.begin_transaction ());
+    assert_true (db.clear_for_restore ());
+    assert_null (db.get_item_by_id (item.id));
+    db.rollback_transaction ();
+    assert_nonnull (db.get_item_by_id (item.id));
+    assert_cmpint (db.get_reminders_by_item_id (item.id).size, CompareOperator.EQ, 2);
 
     try {
         var reader = new Utils.ZipArchive.Reader.from_file (zip_path);

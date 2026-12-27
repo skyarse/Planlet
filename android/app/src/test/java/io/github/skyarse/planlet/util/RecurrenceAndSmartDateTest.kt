@@ -16,6 +16,50 @@ import java.time.ZoneId
 class RecurrenceAndSmartDateTest {
 
     @Test
+    fun filtersWeekdaysAndAdvancesWithinTheMonth() {
+        fun next(rule: String) = RecurrenceEngine.computeNextOccurrence(
+            rule, "2027-02-01", null, false, ZoneId.of("UTC")
+        )?.nextDueDateIso
+        assertEquals("2027-02-15", next("FREQ=MONTHLY;BYMONTHDAY=1,15"))
+        assertEquals("2027-02-03", next("FREQ=DAILY;BYDAY=MO,WE,FR"))
+        assertEquals("2027-02-22", next("FREQ=MONTHLY;BYDAY=-1MO"))
+        assertEquals("2027-03-01", next("FREQ=MONTHLY;BYDAY=1MO"))
+    }
+
+    @Test
+    fun hourlyUntilIsAnInclusiveInstant() {
+        fun next(until: String) = RecurrenceEngine.computeNextOccurrence(
+            "FREQ=HOURLY;UNTIL=$until", "2027-02-01", Instant.parse("2027-02-01T15:00:00Z").toEpochMilli(),
+            true, ZoneId.of("Europe/Moscow")
+        )
+        assertNull(next("20270201T153000Z"))
+        assertNotNull(next("20270201T160000Z"))
+        assertNull(next("20270201T185959"))
+    }
+
+    @Test
+    fun shortYearIsNotPartiallyConsumed() {
+        val today = LocalDate.of(2026, 12, 27)
+        assertNull(SmartDateParser.parse("Позвонить 12.05.30", today))
+        assertEquals(LocalDate.of(2027, 5, 12), SmartDateParser.parse("Позвонить 12.05", today)?.date)
+        val full = SmartDateParser.parse("Позвонить 12.05.2030", today)
+        assertEquals("Позвонить", full?.cleanTitle)
+        assertEquals(LocalDate.of(2030, 5, 12), full?.date)
+    }
+
+    @Test
+    fun disabledReminderDiffersFromReminderAtDueTime() {
+        val zone = ZoneId.of("UTC")
+        val task = TaskEntity(
+            id = "t", projectId = "p", title = "Timed", dueDateIso = "2027-02-01",
+            dueEpochMs = Instant.parse("2027-02-01T15:00:00Z").toEpochMilli(), dueHasTime = true
+        )
+        assertNull(ReminderScheduler.computeTriggerEpochMs(task, zone, true))
+        assertEquals(task.dueEpochMs, ReminderScheduler.computeTriggerEpochMs(task.copy(reminderMinutesBefore = 0), zone))
+    }
+
+
+    @Test
     fun advancesDailyAndPreservesTime() {
         val zone = ZoneId.of("Europe/Moscow")
         val currentMs = LocalDate.of(2026, 12, 15)

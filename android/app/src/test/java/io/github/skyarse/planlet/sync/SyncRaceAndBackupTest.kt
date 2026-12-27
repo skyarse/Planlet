@@ -6,6 +6,7 @@ import io.github.skyarse.planlet.data.PlanletDao
 import io.github.skyarse.planlet.data.ProjectEntity
 import io.github.skyarse.planlet.data.SectionEntity
 import io.github.skyarse.planlet.data.TaskEntity
+import io.github.skyarse.planlet.util.BackupManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -18,6 +19,37 @@ import org.junit.Test
 import java.io.IOException
 
 class SyncRaceAndBackupTest {
+
+    @Test
+    fun calendarIdsIsolateIdenticalUidsAndRetainLegacyKeys() {
+        val a = CalendarIds("a", emptyList(), emptyList())
+        val b = CalendarIds("b", emptyList(), emptyList())
+        assertFalse(a.localId("shared") == b.localId("shared"))
+        val task = TaskEntity(id = "legacy", projectId = "a", title = "Task",
+            rawVtodo = "BEGIN:VTODO\nUID:shared\nSUMMARY:Task\nEND:VTODO")
+        val existing = CalendarIds("a", listOf(task), listOf(SectionEntity("section", "a", "Section")))
+        assertEquals("legacy", existing.localId("shared"))
+        assertEquals("section", existing.localId("section"))
+        assertEquals(a.localId("parent"), existing.localId("parent"))
+    }
+
+    @Test
+    fun importsOnlyCompleteAndroidBackupsWithValidRelationships() {
+        val project = ProjectEntity("p", null, "Tasks")
+        val task = TaskEntity(id = "t", projectId = "p", title = "Task")
+        fun export(vararg tasks: TaskEntity) = BackupManager.exportToJson(listOf(project), emptyList(), tasks.toList())
+        val result = BackupManager.parseBackupForLocalImport(export(task, task.copy(id = "c", parentId = "t")))
+        assertEquals(result.tasks.first().id, result.tasks.last().parentId)
+        for (invalid in listOf(
+            """{"version":"2.0","projects":[],"sections":[],"items":[]}""",
+            """{"formatVersion":1}""",
+            """{"formatVersion":2,"projects":[],"sections":[],"tasks":[]}""",
+            export(task, task), export(task.copy(parentId = "t")), export(task.copy(projectId = "missing"))
+        )) {
+            assertTrue(runCatching { BackupManager.parseBackupForLocalImport(invalid) }.isFailure)
+        }
+    }
+
 
     @Test
     fun finalizeTaskSyncPreservesNewerLocalEditMadeDuringInFlightPut() = runTest {

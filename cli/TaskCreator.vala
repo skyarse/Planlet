@@ -34,7 +34,7 @@ namespace PlanifyCLI {
                 }
 
                 if (target_section == null) {
-                    error_message = "Error: Section ID '%s' not found in project '%s'".printf (section_id, project.name);
+                    error_message = _("Error: Section ID '%s' not found in project '%s'").printf (section_id, project.name);
                     return null;
                 }
             } else if (section_name != null && section_name.strip () != "") {
@@ -48,7 +48,7 @@ namespace PlanifyCLI {
                 }
 
                 if (target_section == null) {
-                    error_message = "Error: Section '%s' not found in project '%s'".printf (section_name, project.name);
+                    error_message = _("Error: Section '%s' not found in project '%s'").printf (section_name, project.name);
                     return null;
                 }
             }
@@ -71,7 +71,7 @@ namespace PlanifyCLI {
                 }
 
                 if (target_project == null) {
-                    error_message = "Error: Project ID '%s' not found".printf (project_id);
+                    error_message = _("Error: Project ID '%s' not found").printf (project_id);
                     return null;
                 }
             } else if (project_name != null && project_name.strip () != "") {
@@ -85,14 +85,14 @@ namespace PlanifyCLI {
                 }
 
                 if (target_project == null) {
-                    error_message = "Error: Project '%s' not found".printf (project_name);
+                    error_message = _("Error: Project '%s' not found").printf (project_name);
                     return null;
                 }
             } else {
                 // Default to inbox
                 target_project = Services.Store.instance ().get_inbox_project ();
                 if (target_project == null) {
-                    error_message = "Error: No inbox project found";
+                    error_message = _("Error: No inbox project found");
                     return null;
                 }
             }
@@ -136,7 +136,7 @@ namespace PlanifyCLI {
 
         public static bool save_and_notify (Objects.Item item) {
             // Insert item into database
-            Services.Store.instance ().insert_item (item);
+            if (!Services.Store.instance ().insert_item (item)) return false;
 
             // Notify main app via DBus
             bool dbus_notified = false;

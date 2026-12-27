@@ -37,7 +37,8 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
 
     construct {
         var page = new Adw.PreferencesPage ();
-        page.title = _("Preferences");
+        title = _("Preferences");
+        page.title = title;
         page.name = "preferences";
         page.icon_name = "applications-system-symbolic";
 
@@ -110,6 +111,12 @@ public class Dialogs.Preferences.PreferencesWindow : Adw.PreferencesDialog {
         appearance_row.add_suffix (generate_icon ("go-next-symbolic"));
         appearance_row.title = _("Appearance");
         appearance_row.subtitle = Util.get_default ().get_theme_name ();
+        var settings = Services.Settings.get_default ().settings;
+        signal_map[settings.changed.connect ((key) => {
+            if (key == "appearance" || key == "system-appearance" || key == "dark-mode") {
+                appearance_row.subtitle = Util.get_default ().get_theme_name ();
+            }
+        })] = settings;
 
         signal_map[appearance_row.activated.connect (() => {
             push_subpage (build_page ("appearance"));

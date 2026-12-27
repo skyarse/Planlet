@@ -116,6 +116,7 @@ class ReminderScheduler(
             morningReminderForDateOnly: Boolean = false
         ): Long? {
             if (task.dueDateIso.isNullOrBlank()) return null
+            if (task.dueHasTime && task.reminderMinutesBefore == null) return null
             val baseEpochMs = if (task.dueHasTime && task.dueEpochMs != null) {
                 task.dueEpochMs
             } else {

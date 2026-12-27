@@ -4,7 +4,7 @@
     border-radius: 9px;
     transition: all 225ms ease-in-out;
     background-color: alpha(@colorAccent, 0.15);
-    color: @colorAccent;
+    color: mix(@colorAccent, @window_fg_color, 0.6);
 }
 
 .filter-pane-child.animation image {

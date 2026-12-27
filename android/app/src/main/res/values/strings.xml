@@ -237,4 +237,7 @@
     <string name="settings_delete_all_confirm_body">This removes all local tasks, projects, and CalDAV caches from this device. Tasks synced on your CalDAV server remain intact.</string>
     <string name="settings_data_cleared_toast">App data cleared</string>
     <string name="action_toggle_subtasks">Toggle subtasks</string>
+    <string name="task_reminder_minutes_before">%1$d min before</string>
+    <string name="backup_invalid">Choose a valid Planlet Android backup. Desktop backups use a different format.</string>
+    <string name="caldav_conflict">Conflicting changes. Your edits are still queued. Review both versions before retrying.</string>
 </resources>

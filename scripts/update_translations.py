@@ -2,7 +2,9 @@
 """
 Update translation files preserving complete header metadata.
 """
+import argparse
 import subprocess
+import tempfile
 from pathlib import Path
 
 def extract_full_header(po_file):
@@ -61,18 +63,32 @@ def restore_full_header(po_file, old_header):
         with open(po_file, 'w', encoding='utf-8') as f:
             f.write(new_content)
 
-def main():
-    po_dir = Path('po')
-    pot_file = po_dir / 'io.github.skyarse.Planlet.pot'
-    
-    # Generate POT file
+def generate_template(output):
     subprocess.run([
         'xgettext', '--files-from=po/POTFILES', '--directory=.',
-        '--output=po/io.github.skyarse.Planlet.pot',
+        '--output', str(output),
         '--from-code=UTF-8', '--keyword=_', '--keyword=N_',
         '--package-name=io.github.skyarse.Planlet'
     ], check=True)
     
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='Check template keys without updating catalogs')
+    args = parser.parse_args()
+    po_dir = Path('po')
+    pot_file = po_dir / 'io.github.skyarse.Planlet.pot'
+    if args.check:
+        with tempfile.TemporaryDirectory() as directory:
+            generated = Path(directory) / pot_file.name
+            generate_template(generated)
+            compare = ['msgcmp', '--no-fuzzy-matching', '--use-untranslated']
+            subprocess.run([*compare, pot_file, generated], check=True)
+            subprocess.run([*compare, generated, pot_file], check=True)
+            subprocess.run(['msgfmt', '--check', '-o', Path(directory) / 'ru.mo', po_dir / 'ru.po'], check=True)
+        return
+
+    generate_template(pot_file)
     # Update PO files
     with open(po_dir / 'LINGUAS', 'r') as f:
         languages = f.read().strip().split()

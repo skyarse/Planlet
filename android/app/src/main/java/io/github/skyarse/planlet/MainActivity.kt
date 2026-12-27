@@ -118,7 +118,11 @@ class MainActivity : ComponentActivity() {
                             statusMessage = res.getString(R.string.backup_imported_toast, importedCount)
                         } catch (e: Exception) {
                             val res = LocaleHelper.localizeContext(this@MainActivity, uiState.settings.language)
-                            statusMessage = res.getString(R.string.backup_error_toast, e.message ?: "JSON")
+                            statusMessage = if (e is IllegalArgumentException || e is org.json.JSONException) {
+                                res.getString(R.string.backup_invalid)
+                            } else {
+                                res.getString(R.string.backup_error_toast, e.message ?: "JSON")
+                            }
                         }
                     }
                 }

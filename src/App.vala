@@ -77,6 +77,8 @@ public class Planify : Adw.Application {
         create_dir_with_parents ("/io.github.skyarse.Planlet/backups");
     }
 
+    private Gtk.CssProvider? base_styles;
+
     protected override void open (File[] files, string hint) {
         activate ();
 
@@ -145,18 +147,18 @@ public class Planify : Adw.Application {
             return;
         }
 
-        var provider = new Gtk.CssProvider ();
-        provider.load_from_resource ("/io/github/skyarse/Planlet/index.css");
-
-        Gtk.StyleContext.add_provider_for_display ( // vala-lint=deprecated
-            Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        );
+        if (base_styles == null) {
+            base_styles = new Gtk.CssProvider ();
+            base_styles.load_from_resource ("/io/github/skyarse/Planlet/index.css");
+            Gtk.StyleContext.add_provider_for_display ( // vala-lint=deprecated
+                Gdk.Display.get_default (), base_styles, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            );
+        }
 
         Util.get_default ().update_theme ();
         Util.get_default ().update_font_scale ();
 
         main_window = new MainWindow (this);
-        Util.get_default ().update_theme ();
 
         Services.Settings.get_default ().settings.bind ("window-height", main_window, "default-height", SettingsBindFlags.DEFAULT);
         Services.Settings.get_default ().settings.bind ("window-width", main_window, "default-width", SettingsBindFlags.DEFAULT);
@@ -261,6 +263,7 @@ public class Planify : Adw.Application {
 
     public void recreate_main_window () {
         if (main_window != null) {
+            main_window.disconnect_handlers ();
             main_window.destroy ();
             main_window = null;
         }

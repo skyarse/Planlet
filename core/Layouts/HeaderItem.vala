@@ -76,6 +76,12 @@ public class Layouts.HeaderItem : Adw.Bin {
         }
     }
 
+    public void wrap_header () {
+        header_label.ellipsize = Pango.EllipsizeMode.NONE;
+        header_label.wrap = true;
+        header_label.wrap_mode = Pango.WrapMode.WORD_CHAR;
+    }
+
     private Gtk.Label header_label;
     private Gtk.Label subheader_label;
     private Gtk.Revealer subheader_revealer;

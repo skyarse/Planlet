@@ -69,7 +69,18 @@ public class MainWindow : Adw.ApplicationWindow {
         debug ("Destroying - MainWindow\n");
     }
 
-    public override void dispose () {
+    private void sync_system_theme () {
+        var settings = Services.Settings.get_default ().settings;
+        if (settings.get_boolean ("system-appearance")) {
+            bool dark = ColorSchemeSettings.Settings.get_default ().prefers_color_scheme == ColorSchemeSettings.Settings.ColorScheme.DARK;
+            if (settings.get_boolean ("dark-mode") != dark) {
+                settings.set_boolean ("dark-mode", dark);
+            }
+        }
+        Util.get_default ().update_theme ();
+    }
+
+    public void disconnect_handlers () {
         if (init_timeout_id != 0) {
             GLib.Source.remove (init_timeout_id);
             init_timeout_id = 0;
@@ -104,6 +115,10 @@ public class MainWindow : Adw.ApplicationWindow {
             item_sidebar_view.clean_up ();
             item_sidebar_view = null;
         }
+    }
+
+    public override void dispose () {
+        disconnect_handlers ();
         base.dispose ();
     }
 
@@ -292,30 +307,15 @@ public class MainWindow : Adw.ApplicationWindow {
         }));
 
         var color_scheme_settings = ColorSchemeSettings.Settings.get_default ();
-        track_signal (color_scheme_settings, color_scheme_settings.notify["prefers-color-scheme"].connect (() => {
-            if (Services.Settings.get_default ().settings.get_boolean ("system-appearance")) {
-                Services.Settings.get_default ().settings.set_boolean (
-                    "dark-mode",
-                    color_scheme_settings.prefers_color_scheme == ColorSchemeSettings.Settings.ColorScheme.DARK
-                );
-                Util.get_default ().update_theme ();
-            }
-        }));
+        track_signal (color_scheme_settings, color_scheme_settings.notify["prefers-color-scheme"].connect (sync_system_theme));
 
         track_signal (Adw.StyleManager.get_default (), Adw.StyleManager.get_default ().notify["accent-color"].connect (() => {
             Util.get_default ().update_theme ();
         }));
 
         var gsettings = Services.Settings.get_default ().settings;
-        track_signal (gsettings, gsettings.changed["system-appearance"].connect (() => {
-            if (gsettings.get_boolean ("system-appearance")) {
-                bool sys_dark = color_scheme_settings.prefers_color_scheme == ColorSchemeSettings.Settings.ColorScheme.DARK;
-                if (gsettings.get_boolean ("dark-mode") != sys_dark) {
-                    gsettings.set_boolean ("dark-mode", sys_dark);
-                }
-            }
-            Util.get_default ().update_theme ();
-        }));
+        track_signal (gsettings, gsettings.changed["system-appearance"].connect (sync_system_theme));
+        sync_system_theme ();
 
         track_signal (gsettings, gsettings.changed["appearance"].connect (Util.get_default ().update_theme));
         track_signal (gsettings, gsettings.changed["dark-mode"].connect (Util.get_default ().update_theme));

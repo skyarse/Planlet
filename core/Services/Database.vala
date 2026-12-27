@@ -224,45 +224,21 @@ public class Services.Database : GLib.Object {
         db.exec ("ROLLBACK;", null, null);
     }
 
-    public bool snapshot_database_file (string dest_path) {
-        if (db != null) {
-            db.exec ("PRAGMA wal_checkpoint(TRUNCATE);", null, out errormsg);
-        }
-        string src_path = db_path != null && db_path.length > 0
-            ? db_path
-            : Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet", "database.db");
-        File src = File.new_for_path (src_path);
-        if (!src.query_exists ()) {
-            return false;
-        }
-        try {
-            File dest = File.new_for_path (dest_path);
-            src.copy (dest, FileCopyFlags.OVERWRITE, null, null);
-            return true;
-        } catch (Error e) {
-            warning ("Failed to snapshot database: %s", e.message);
-            return false;
-        }
-    }
-
-    public bool restore_database_file (string src_path) {
-        File src = File.new_for_path (src_path);
-        if (!src.query_exists ()) {
-            return false;
-        }
-        clear_database ();
-        string dest_path = db_path != null && db_path.length > 0
-            ? db_path
-            : Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet", "database.db");
-        try {
-            File dest = File.new_for_path (dest_path);
-            src.copy (dest, FileCopyFlags.OVERWRITE, null, null);
-            init_database (false);
-            return is_opened;
-        } catch (Error e) {
-            warning ("Failed to restore database snapshot: %s", e.message);
-            return false;
-        }
+    // Keep the original rows in SQLite's rollback journal/WAL until every insert succeeds.
+    public bool clear_for_restore () {
+        if (db == null || db.get_autocommit () != 0) return false;
+        return db.exec ("""
+            DELETE FROM Attachments;
+            DELETE FROM Reminders;
+            DELETE FROM Items;
+            DELETE FROM Sections;
+            DELETE FROM Projects;
+            DELETE FROM Labels;
+            DELETE FROM Sources;
+            DELETE FROM Queue;
+            DELETE FROM CurTempIds;
+            DELETE FROM OEvents;
+        """, null, out errormsg) == Sqlite.OK;
     }
 
     private void create_tables () {
@@ -957,7 +933,7 @@ public class Services.Database : GLib.Object {
                 $updated_at, $is_visible, $child_order, $sync_server, $last_sync, $data);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", source.id);
         set_parameter_str (stmt, "$source_type", source.source_type.to_string ());
         set_parameter_str (stmt, "$display_name", source.display_name);
@@ -975,7 +951,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool delete_source (Objects.Source source) {
@@ -1102,7 +1078,7 @@ public class Services.Database : GLib.Object {
                 $inbox_section_hidded, $sync_id, $source_id, $calendar_url, $sorted_by, $calendar_source_uid, $markdown_setting, $extra_data);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", project.id);
         set_parameter_str (stmt, "$name", project.name);
         set_parameter_str (stmt, "$color", project.color);
@@ -1138,7 +1114,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool delete_project (Objects.Project project) {
@@ -1305,7 +1281,7 @@ public class Services.Database : GLib.Object {
                 $is_deleted, $is_favorite, $backend_type, $source_id);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", label.id);
         set_parameter_str (stmt, "$name", label.name);
         set_parameter_str (stmt, "$color", label.color);
@@ -1383,7 +1359,7 @@ public class Services.Database : GLib.Object {
             $collapsed, $is_deleted, $is_archived, $color, $description, $hidded, $extra_data);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", section.id);
         set_parameter_str (stmt, "$name", section.name);
         set_parameter_str (stmt, "$archived_at", section.archived_at);
@@ -1404,7 +1380,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public Gee.ArrayList<Objects.Section> get_sections_collection () {
@@ -1572,7 +1548,7 @@ public class Services.Database : GLib.Object {
                 $responsible_uid, $is_trash);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", item.id);
         set_parameter_str (stmt, "$content", item.content);
         set_parameter_str (stmt, "$description", item.description);
@@ -1604,7 +1580,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool insert_items_transaction (Gee.ArrayList<Objects.Item> items) {
@@ -1829,7 +1805,7 @@ public class Services.Database : GLib.Object {
             WHERE id=$id;
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$content", item.content);
         set_parameter_str (stmt, "$description", item.description);
         set_parameter_str (stmt, "$due", item.due.to_string ());
@@ -1861,7 +1837,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool move_item (Objects.Item item) {
@@ -1877,7 +1853,7 @@ public class Services.Database : GLib.Object {
             WHERE id=$id;
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$section_id", item.section_id);
         set_parameter_str (stmt, "$project_id", item.project_id);
         set_parameter_str (stmt, "$parent_id", item.parent_id);
@@ -1890,7 +1866,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool complete_item (Objects.Item item, bool old_checked) {
@@ -1954,7 +1930,7 @@ public class Services.Database : GLib.Object {
             VALUES ($id, $item_id, $type, $due, $mm_offset);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", reminder.id);
         set_parameter_str (stmt, "$item_id", reminder.item_id);
         set_parameter_str (stmt, "$type", reminder.reminder_type.to_string ());
@@ -1967,7 +1943,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public Gee.ArrayList<Objects.Reminder> get_reminders_collection () {
@@ -2044,7 +2020,7 @@ public class Services.Database : GLib.Object {
             VALUES ($id, $item_id, $file_type, $file_name, $file_size, $file_path);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", attachment.id);
         set_parameter_str (stmt, "$item_id", attachment.item_id);
         set_parameter_str (stmt, "$file_type", attachment.file_type);
@@ -2058,7 +2034,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public Gee.ArrayList<Objects.Attachment> get_attachments_collection () {
@@ -2457,8 +2433,8 @@ public class Services.Database : GLib.Object {
         sql = """
             SELECT * FROM OEvents
                 WHERE object_id = $object_id
-                AND (event_date >= DATETIME('now', '-%d days')
-                AND event_date <= DATETIME('now', '-%d days'))
+                AND (event_date >= DATETIME('now', 'localtime', '-%d days')
+                AND event_date <= DATETIME('now', 'localtime', '-%d days'))
             ORDER BY event_date DESC
         """.printf (end_week, start_week);
 

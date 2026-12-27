@@ -124,12 +124,13 @@ interface PlanletDao {
         expectedUpdatedAtEpochMs: Long,
         icalUrl: String,
         etag: String,
-        rawVtodo: String
+        rawVtodo: String,
+        mergedTask: TaskEntity? = null
     ): Boolean {
         val current = getTask(taskId) ?: return false
         return if (current.updatedAtEpochMs == expectedUpdatedAtEpochMs) {
             upsertTask(
-                current.copy(
+                (mergedTask ?: current).copy(
                     icalUrl = icalUrl,
                     etag = etag,
                     rawVtodo = rawVtodo,
@@ -138,6 +139,8 @@ interface PlanletDao {
             )
             true
         } else {
+            // Keep the old merge baseline for a concurrent edit until it too has been reconciled.
+            if (mergedTask != null) return false
             // A newer local edit occurred while the network request was in flight:
             // preserve the newer local fields and keep pendingSync = true, while recording
             // the latest server metadata so the follow-up sync pushes cleanly.

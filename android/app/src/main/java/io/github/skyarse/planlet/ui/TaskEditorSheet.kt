@@ -752,7 +752,7 @@ fun reminderLabel(minutes: Int?): String = when (minutes) {
     120 -> stringResource(R.string.task_reminder_2h)
     180 -> stringResource(R.string.task_reminder_3h)
     1440 -> stringResource(R.string.task_reminder_1d)
-    else -> stringResource(R.string.settings_sync_minutes, minutes)
+    else -> stringResource(R.string.task_reminder_minutes_before, minutes)
 }
 
 fun formatClockTime(hour: Int, minute: Int, use24h: Boolean): String {
