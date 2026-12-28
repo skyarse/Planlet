@@ -205,7 +205,19 @@ namespace Utils {
             private GLib.ByteArray archive_buf = new GLib.ByteArray ();
             private Gee.ArrayList<EntryRecord> records = new Gee.ArrayList<EntryRecord> ();
 
+            private Gee.HashSet<string> names = new Gee.HashSet<string> ();
+
+            internal int entry_count {
+                get { return records.size; }
+            }
+
             public void add_bytes (string name, uint8[] data) throws Error {
+                if (data.length > MAX_UNCOMPRESSED_ENTRY_SIZE || records.size >= uint16.MAX || name.length > uint16.MAX) {
+                    throw new ZipError.INVALID_ARCHIVE ("ZIP entry exceeds supported limits: %s", name);
+                }
+                if (!names.add (name)) {
+                    throw new ZipError.INVALID_ARCHIVE ("Duplicate ZIP entry: %s", name);
+                }
                 if (!ZipArchive.is_safe_entry_name (name)) {
                     throw new ZipError.UNSAFE_PATH ("Unsafe ZIP entry path: %s", name);
                 }

@@ -381,7 +381,11 @@ namespace PlanifyCLI {
     private static int backup (BackupArguments args) {
         Services.Database.get_default ().init_database ();
 
-        string json = Services.BackupExporter.get_default ().export_to_json ();
+        string? json = Services.BackupExporter.get_default ().export_to_json ();
+        if (json == null) {
+            stderr.printf ("%s\n", _("Failed to create backup."));
+            return 1;
+        }
 
         if (args.output != null && args.output.strip () != "") {
             var file = File.new_for_path (args.output);

@@ -2347,6 +2347,10 @@ msgstr ""
 msgid "Full ZIP backup was created successfully."
 msgstr ""
 
+#: src/Dialogs/Preferences/Pages/Backup.vala:212 cli/Main.vala:386
+msgid "Failed to create backup."
+msgstr ""
+
 #: src/Dialogs/Preferences/Pages/Backup.vala:222
 msgid "Failed to create full ZIP backup."
 msgstr ""

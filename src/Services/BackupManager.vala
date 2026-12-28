@@ -145,101 +145,91 @@ public class Services.BackupManager : Object {
                mime_type == "application/x-zip-compressed";
     }
 
-    public string export_to_json () {
-        return Services.BackupExporter.get_default ().export_to_json ();
-    }
-
-    public void create_and_distribute_backup () {
+    public bool create_and_distribute_backup (bool automatic = true) {
         var backup_file = create_backup ();
-        if (backup_file != null) {
-            Services.LogService.get_default ().info ("BackupManager", "Backup created: %s".printf (backup_file.get_path ()));
-            Services.Settings.get_default ().settings.set_string ("backup-last-date", new GLib.DateTime.now_local ().to_string ());
-            copy_to_extra_folders (backup_file);
-            prune_old_backups ();
-            Util.trim_memory ();
-        } else {
-            Services.LogService.get_default ().warn ("BackupManager", "Backup failed — create_backup returned null");
-            var toast = new Adw.Toast (_("Automatic backup failed")) {
-                priority = Adw.ToastPriority.HIGH
-            };
-            Services.EventBus.get_default ().send_toast (toast);
+        if (backup_file == null) {
+            Services.LogService.get_default ().warn ("BackupManager", "Failed to create JSON backup");
+            if (automatic) {
+                Services.EventBus.get_default ().send_toast (new Adw.Toast (_("Automatic backup failed")) {
+                    priority = Adw.ToastPriority.HIGH
+                });
+            }
+            return false;
         }
+        Services.LogService.get_default ().info ("BackupManager", "Backup created: %s".printf (backup_file.get_path ()));
+        if (!distribute_backup (backup_file)) return false;
+        Services.Settings.get_default ().settings.set_string ("backup-last-date", new GLib.DateTime.now_local ().to_string ());
+        return true;
     }
 
     public GLib.File? create_backup () {
-        DirUtils.create_with_parents (path, 0700);
-        var datetime = new GLib.DateTime.now_local ();
-        var file_name = "Planlet-backup-%s.json".printf (datetime.format ("%Y-%m-%d_%H-%M-%S"));
-        var file_path = Path.build_filename (path, file_name);
-
-        var file = File.new_for_path (file_path);
-
-        try {
-            var stream = file.create (FileCreateFlags.PRIVATE, null);
-            size_t bytes_written;
-            stream.write_all (export_to_json ().data, out bytes_written, null);
-            stream.close (null);
-
-            if (file.query_exists ()) {
-                var backup = new Objects.Backup.metadata_from_file (file);
-                if (_backups != null) {
-                    _backups.add (backup);
-                }
-                backup_added (backup);
-                return file;
-            }
-        } catch (Error e) {
-            debug ("Error: %s\n", e.message);
-        }
-
-        return null;
+        int unused;
+        return write_backup_file (false, out unused);
     }
 
     public bool create_and_distribute_full_zip_backup (out int bundled_files) {
         var backup_file = create_full_zip_backup (out bundled_files);
-        if (backup_file != null) {
-            Services.LogService.get_default ().info (
-                "BackupManager",
-                "Full ZIP backup created: %s (%d attachment files)".printf (backup_file.get_path (), bundled_files)
-            );
-            copy_to_extra_folders (backup_file);
-            prune_old_backups ();
-            Util.trim_memory ();
-            return true;
+        if (backup_file == null) {
+            return false;
         }
-        return false;
+        Services.LogService.get_default ().info (
+            "BackupManager",
+            "Full ZIP backup created: %s (%d attachment files)".printf (backup_file.get_path (), bundled_files)
+        );
+        return distribute_backup (backup_file);
     }
 
     public GLib.File? create_full_zip_backup (out int bundled_files) {
+        return write_backup_file (true, out bundled_files);
+    }
+
+    private GLib.File? write_backup_file (bool full, out int bundled_files) {
         bundled_files = 0;
         DirUtils.create_with_parents (path, 0700);
-        var datetime = new GLib.DateTime.now_local ();
-        var file_name = "Planlet-full-backup-%s.zip".printf (datetime.format ("%Y-%m-%d_%H-%M-%S"));
-        var file_path = Path.build_filename (path, file_name);
+        string timestamp = new GLib.DateTime.now_local ().format ("%Y-%m-%d_%H-%M-%S");
+        string name = full ? "Planlet-full-backup-%s.zip".printf (timestamp) : "Planlet-backup-%s.json".printf (timestamp);
+        var directory = File.new_for_path (path);
+        var file = directory.get_child (name);
+        var staging = directory.get_child (".%s.tmp".printf (Uuid.string_random ()));
+        var exporter = Services.BackupExporter.get_default ();
 
-        if (!Services.BackupExporter.get_default ().export_to_zip (file_path, out bundled_files)) {
-            return null;
-        }
-
-        var file = File.new_for_path (file_path);
-        if (file.query_exists ()) {
-            var backup = new Objects.Backup.metadata_from_file (file);
+        // Only publish a complete file. A failed write must never enter the retention list.
+        try {
+            if (full) {
+                if (!exporter.export_to_zip (staging.get_path (), out bundled_files)) {
+                    return null;
+                }
+            } else {
+                string? json = exporter.export_to_json ();
+                if (json == null) {
+                    return null;
+                }
+                staging.replace_contents (json.data, null, false, FileCreateFlags.PRIVATE, null);
+            }
+            var backup = new Objects.Backup.metadata_from_file (staging);
+            if (!backup.valid ()) {
+                bundled_files = 0;
+                return null;
+            }
+            staging.move (file, FileCopyFlags.NONE);
+            backup.path = file.get_path ();
             if (_backups != null) {
                 _backups.add (backup);
             }
             backup_added (backup);
             return file;
+        } catch (Error e) {
+            bundled_files = 0;
+            debug ("Failed to write backup: %s", e.message);
+            return null;
+        } finally {
+            FileUtils.unlink (staging.get_path ());
         }
-
-        return null;
     }
 
-    private void copy_to_extra_folders (GLib.File source_file) {
+    private bool distribute_backup (GLib.File source_file) {
+        bool copied = true;
         var extra_folders = Services.Settings.get_default ().settings.get_strv ("backup-extra-folders");
-        if (extra_folders.length == 0) {
-            Services.LogService.get_default ().debug ("BackupManager", "No extra folders configured, skipping copy");
-            return;
-        }
 
         foreach (var folder_path in extra_folders) {
             var dest = File.new_for_path (folder_path + "/" + source_file.get_basename ());
@@ -247,6 +237,7 @@ public class Services.BackupManager : Object {
                 source_file.copy (dest, GLib.FileCopyFlags.OVERWRITE);
                 Services.LogService.get_default ().info ("BackupManager", "Backup copied to: %s".printf (folder_path));
             } catch (Error e) {
+                copied = false;
                 Services.LogService.get_default ().warn ("BackupManager", "Failed to copy backup to %s: %s".printf (folder_path, e.message));
                 var toast = new Adw.Toast (_("Failed to copy backup to %s").printf (folder_path)) {
                     priority = Adw.ToastPriority.HIGH
@@ -254,6 +245,11 @@ public class Services.BackupManager : Object {
                 Services.EventBus.get_default ().send_toast (toast);
             }
         }
+        if (copied) {
+            prune_old_backups ();
+        }
+        Util.trim_memory ();
+        return copied;
     }
 
     public void add_extra_folder (string folder_path) {

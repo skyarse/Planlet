@@ -206,8 +206,11 @@ public class Dialogs.Preferences.Pages.Backup : Dialogs.Preferences.Pages.BasePa
         })] = max_backups_row;
 
         signal_map[add_button.clicked.connect (() => {
-            Services.BackupManager.get_default ().create_and_distribute_backup ();
-            popup_toast (_("The Backup was created successfully."));
+            if (Services.BackupManager.get_default ().create_and_distribute_backup (false)) {
+                popup_toast (_("The Backup was created successfully."));
+            } else {
+                popup_toast (_("Failed to create backup."));
+            }
         })] = add_button;
 
         signal_map[add_zip_button.clicked.connect (() => {

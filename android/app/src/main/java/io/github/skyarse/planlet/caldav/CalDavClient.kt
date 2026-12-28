@@ -299,18 +299,36 @@ class CalDavClient(
         }
     }
 
-    fun moveVtodo(sourceUrl: String, destinationUrl: String, fallbackBody: String): String {
+    // A missing validator cannot authorize removal of whatever is now at this URL.
+    internal fun deleteTask(url: String, etag: String): Boolean {
+        val version = DavXml.normalizeEtag(etag)
+        if (version.isBlank() || version == "*") return false
+        return try {
+            deleteResource(url, version)
+            true
+        } catch (e: CalDavHttpException) {
+            when (e.statusCode) {
+                410 -> true
+                412 -> false
+                else -> throw e
+            }
+        }
+    }
+
+    fun moveVtodo(sourceUrl: String, destinationUrl: String, fallbackBody: String, etag: String): String {
+        val version = DavXml.normalizeEtag(etag)
+        if (version.isBlank() || version == "*") throw CalDavHttpException(412, "Missing MOVE source ETag")
         val resp = send(
             "MOVE",
             sourceUrl,
-            extraHeaders = mapOf("Destination" to destinationUrl, "Overwrite" to "T")
+            extraHeaders = mapOf("Destination" to destinationUrl, "Overwrite" to "F", "If-Match" to version)
         )
         if (resp.code in listOf(201, 204)) {
             return resp.etag.ifEmpty { resolveEtagViaHead(destinationUrl) }
         }
         if (resp.code in listOf(405, 501, 502)) {
             val newEtag = putVtodo(destinationUrl, fallbackBody, ifMatchEtag = null)
-            deleteResource(sourceUrl)
+            deleteResource(sourceUrl, version)
             return newEtag
         }
         throw CalDavHttpException(resp.code, "MOVE failed (HTTP ${resp.code})")

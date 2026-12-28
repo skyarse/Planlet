@@ -284,14 +284,6 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repo.ensureLocalInbox(app.getString(R.string.nav_inbox))
         }
-        viewModelScope.launch {
-            repo.projectIdMigrations.collect { (oldId, newId) ->
-                val current = _controls.value.destination
-                if (current is NavDestination.Project && current.projectId == oldId) {
-                    _controls.value = _controls.value.copy(destination = NavDestination.Project(newId))
-                }
-            }
-        }
     }
 
     fun selectDestination(dest: NavDestination) {

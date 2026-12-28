@@ -211,8 +211,17 @@ interface PlanletDao {
     @Query("UPDATE pending_ops SET retryCount = retryCount + 1, lastError = :error WHERE id = :id")
     suspend fun markPendingOpFailed(id: Long, error: String)
 
-    @Query("UPDATE pending_ops SET targetProjectId = :newProjectId WHERE targetProjectId = :oldProjectId")
-    suspend fun retargetPendingOps(oldProjectId: String, newProjectId: String)
+    @Transaction
+    suspend fun confirmProjectCreation(projectId: String, calendarUrl: String, opId: Long) {
+        getProject(projectId)?.let { upsertProject(it.copy(calendarUrl = calendarUrl)) }
+        deletePendingOp(opId)
+    }
+
+    @Query("UPDATE tasks SET icalUrl = :url, etag = :etag WHERE id = :taskId")
+    suspend fun recordTaskMove(taskId: String, url: String, etag: String)
+
+    @Query("UPDATE projects SET syncToken = '' WHERE accountId = :accountId AND calendarUrl != '' AND instr(:url, calendarUrl) = 1")
+    suspend fun invalidateProjectToken(accountId: String, url: String)
 
     @Transaction
     suspend fun deleteProjectCascade(projectId: String) {

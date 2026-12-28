@@ -200,7 +200,7 @@ class SyncRaceAndBackupTest {
     /**
      * In-memory fake PlanletDao that models Room's @Transaction rollback semantics on failure.
      */
-    private class InMemoryPlanletDao : PlanletDao {
+    class InMemoryPlanletDao : PlanletDao {
         val accountsMap = LinkedHashMap<String, AccountEntity>()
         val projectsMap = LinkedHashMap<String, ProjectEntity>()
         val sectionsMap = LinkedHashMap<String, SectionEntity>()
@@ -298,11 +298,14 @@ class SyncRaceAndBackupTest {
             val idx = pendingOpsList.indexOfFirst { it.id == id }
             if (idx >= 0) pendingOpsList[idx] = pendingOpsList[idx].copy(retryCount = pendingOpsList[idx].retryCount + 1, lastError = error)
         }
-        override suspend fun retargetPendingOps(oldProjectId: String, newProjectId: String) {
-            for (i in pendingOpsList.indices) {
-                if (pendingOpsList[i].targetProjectId == oldProjectId) {
-                    pendingOpsList[i] = pendingOpsList[i].copy(targetProjectId = newProjectId)
-                }
+        override suspend fun recordTaskMove(taskId: String, url: String, etag: String) {
+            tasksMap[taskId]?.let { tasksMap[taskId] = it.copy(icalUrl = url, etag = etag) }
+        }
+        override suspend fun invalidateProjectToken(accountId: String, url: String) {
+            projectsMap.replaceAll { _, p ->
+                if (p.accountId == accountId && p.calendarUrl.isNotBlank() && url.startsWith(p.calendarUrl)) {
+                    p.copy(syncToken = "")
+                } else p
             }
         }
         override suspend fun deleteAllTasks() { tasksMap.clear() }

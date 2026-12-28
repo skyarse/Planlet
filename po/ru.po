@@ -2137,6 +2137,10 @@ msgstr "Полный ZIP-бэкап создан (файлов вложений:
 msgid "Full ZIP backup was created successfully."
 msgstr "Полный ZIP-бэкап успешно создан."
 
+#: src/Dialogs/Preferences/Pages/Backup.vala:212 cli/Main.vala:386
+msgid "Failed to create backup."
+msgstr "Не удалось создать резервную копию."
+
 msgid "Failed to create full ZIP backup."
 msgstr "Не удалось создать полный ZIP-бэкап."
 

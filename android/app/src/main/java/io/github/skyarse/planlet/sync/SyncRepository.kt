@@ -27,11 +27,8 @@ import io.github.skyarse.planlet.util.RecurrenceEngine
 import io.github.skyarse.planlet.widget.PlanletWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,9 +55,6 @@ class SyncRepository(
     private val syncMutex = Mutex()
     private val _syncState = MutableStateFlow(SyncState())
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
-
-    private val _projectIdMigrations = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 16)
-    val projectIdMigrations: SharedFlow<Pair<String, String>> = _projectIdMigrations.asSharedFlow()
 
     val accounts: Flow<List<AccountEntity>> = dao.observeAccounts()
     val projects: Flow<List<ProjectEntity>> = dao.observeProjects()
@@ -161,20 +155,6 @@ class SyncRepository(
         PlanletWidgetProvider.notifyDataChanged(context)
     }
 
-    private fun migrateProjectPreferences(oldProjectId: String, newProjectId: String) {
-        preferences.update { s ->
-            s.copy(
-                homeViewKey = if (s.homeViewKey == HomeViewKeys.forProject(oldProjectId)) {
-                    HomeViewKeys.forProject(newProjectId)
-                } else {
-                    s.homeViewKey
-                },
-                datedPagesProjectId = if (s.datedPagesProjectId == oldProjectId) newProjectId else s.datedPagesProjectId,
-                widgetFilter = if (s.widgetFilter == oldProjectId) newProjectId else s.widgetFilter
-            )
-        }
-    }
-
     private fun cleanupDeletedProjectPreferences(projectId: String) {
         preferences.update { s ->
             s.copy(
@@ -193,7 +173,8 @@ class SyncRepository(
                 var firstError: String? = null
                 for (account in allAccounts) {
                     try {
-                        syncAccountInternal(account)
+                        val issue = syncAccountInternal(account)
+                        if (firstError == null) firstError = issue
                     } catch (e: Exception) {
                         val msg = e.message ?: e.javaClass.simpleName
                         if (firstError == null) firstError = msg
@@ -547,11 +528,30 @@ class SyncRepository(
 
     // ---- Internal CalDAV sync engine ----
 
-    private suspend fun syncAccountInternal(account: AccountEntity) {
+    private suspend fun syncAccountInternal(account: AccountEntity): String? {
         val password = credentials.getPassword(account.id)
             ?: throw IllegalStateException("Missing credentials in Android Keystore for ${account.username}")
         val client = CalDavClient(account.serverUrl, account.username, password)
 
+        val localized = LocaleHelper.localizeContext(context, preferences.settings.value.language)
+        return AccountSync(
+            dao = dao,
+            cancelReminder = reminderScheduler::cancelForTask,
+            cleanupDeletedProjectPreferences = ::cleanupDeletedProjectPreferences,
+            enqueueSync = { SyncWorker.enqueueImmediateSync(context) },
+            message = { localized.getString(it) }
+        ).run(account, client)
+    }
+}
+
+internal class AccountSync(
+    private val dao: PlanletDao,
+    private val cancelReminder: (String) -> Unit,
+    private val cleanupDeletedProjectPreferences: (String) -> Unit,
+    private val enqueueSync: () -> Unit,
+    private val message: (Int) -> String
+) {
+    suspend fun run(account: AccountEntity, client: CalDavClient): String? {
         // 1. Flush offline queue first so local edits are preserved before pulling server state
         val nonFatalFlushError = flushPendingOps(account, client)
 
@@ -559,17 +559,19 @@ class SyncRepository(
         val remoteProjects = client.fetchProjects(account.calendarHomeUrl)
         val remoteByCanonUrl = remoteProjects.associateBy { DavXml.canonicalizeUrl(it.calendarUrl, trailingSlash = true) }
         val localProjects = dao.getProjectsByAccount(account.id)
-        val pendingCreateIds = dao.getPendingOpsByAccount(account.id)
-            .filter { it.opType == PendingOpType.CREATE_PROJECT }
-            .map { it.entityId }
-            .toSet()
+        val pending = dao.getPendingOpsByAccount(account.id)
+        val pendingProjects = pending.mapTo(mutableSetOf()) {
+            if (it.opType == PendingOpType.CREATE_PROJECT) it.entityId else it.targetProjectId
+        }
+        val movingUrls = pending.filter { it.opType == PendingOpType.MOVE_TASK }.mapTo(mutableSetOf()) { it.icalUrl }
 
         for (local in localProjects) {
-            if (local.id in pendingCreateIds) continue
+            // Only confirmed calendars can be deleted by a server listing.
+            if (local.calendarUrl.isBlank() || local.id in pendingProjects) continue
             val canon = DavXml.canonicalizeUrl(local.calendarUrl, trailingSlash = true)
             if (canon !in remoteByCanonUrl) {
                 for (t in dao.getTasksByProject(local.id)) {
-                    reminderScheduler.cancelForTask(t.id)
+                    cancelReminder(t.id)
                 }
                 dao.deleteProjectCascade(local.id)
                 cleanupDeletedProjectPreferences(local.id)
@@ -609,7 +611,7 @@ class SyncRepository(
 
         // 3. Sync tasks & sections for each project
         for (project in activeProjects) {
-            syncProjectResources(client, project)
+            syncProjectResources(client, project, movingUrls)
         }
 
         val refreshedName = if (account.displayName == account.username || !account.displayName.contains("@")) {
@@ -625,11 +627,13 @@ class SyncRepository(
                 lastError = nonFatalFlushError ?: ""
             )
         )
+        return nonFatalFlushError
     }
 
     private suspend fun flushPendingOps(account: AccountEntity, client: CalDavClient): String? {
-        var firstDroppedError: String? = null
+        var firstError: String? = null
         val ops = dao.getPendingOpsByAccount(account.id)
+        val movingTasks = ops.filter { it.opType == PendingOpType.MOVE_TASK }.mapTo(mutableSetOf()) { it.entityId }
         for (op in ops) {
             try {
                 when (op.opType) {
@@ -645,22 +649,9 @@ class SyncRepository(
                                 colorHex = project.colorHex.ifBlank { "#2563EB" }
                             )
                             val canon = DavXml.canonicalizeUrl(calUrl, trailingSlash = true)
-                            val targetId = if (dao.getProject(canon) == null) canon else project.id
-                            val migrated = project.copy(id = targetId, calendarUrl = canon)
-                            dao.upsertProject(migrated)
-                            // Re-parent any tasks/sections/pending ops created offline under the temporary project id
-                            if (project.id != targetId) {
-                                for (s in dao.getSectionsByProject(project.id)) {
-                                    dao.upsertSection(s.copy(projectId = targetId))
-                                }
-                                for (t in dao.getTasksByProject(project.id)) {
-                                    dao.upsertTask(t.copy(projectId = targetId))
-                                }
-                                dao.retargetPendingOps(project.id, targetId)
-                                dao.deleteProjectById(project.id)
-                                migrateProjectPreferences(project.id, targetId)
-                                _projectIdMigrations.tryEmit(project.id to targetId)
-                            }
+                            // The local key is also used by queued moves, open editors and widgets.
+                            dao.confirmProjectCreation(project.id, canon, op.id)
+                            continue
                         }
                     }
                     PendingOpType.UPDATE_PROJECT -> {
@@ -683,7 +674,8 @@ class SyncRepository(
                     PendingOpType.UPSERT_SECTION -> {
                         val section = dao.getSection(op.entityId)
                         val project = section?.let { dao.getProject(it.projectId) }
-                        if (section != null && project != null && project.calendarUrl.isNotBlank()) {
+                        if (section != null && project != null && project.accountId == account.id) {
+                            if (project.calendarUrl.isBlank()) continue
                             pushSection(client, project, section)
                         }
                     }
@@ -695,50 +687,68 @@ class SyncRepository(
                     PendingOpType.UPSERT_TASK -> {
                         val task = dao.getTask(op.entityId)
                         val project = task?.let { dao.getProject(it.projectId) }
-                        if (task != null && project != null && project.calendarUrl.isNotBlank()) {
+                        if (task != null && project != null && project.accountId == account.id) {
+                            if (task.id in movingTasks || project.calendarUrl.isBlank()) continue
                             pushTaskWithConflictRetry(client, project, task)
                         }
                     }
                     PendingOpType.MOVE_TASK -> {
                         val task = dao.getTask(op.entityId)
-                        val targetProject = dao.getProject(op.targetProjectId)
-                        if (task != null && targetProject != null && targetProject.calendarUrl.isNotBlank()) {
-                            val destUrl = "${targetProject.calendarUrl}${task.id}.ics"
-                            val body = VtodoCodec.serializeTask(taskInput(task))
-                            val movedEtag = if (op.icalUrl.isNotBlank() && op.icalUrl != destUrl) {
-                                client.moveVtodo(op.icalUrl, destUrl, body)
-                            } else {
-                                task.etag
+                        val target = task?.let { dao.getProject(it.projectId) }
+                        if (task != null && target == null) {
+                            val error = message(R.string.caldav_move_pending)
+                            dao.markPendingOpFailed(op.id, error)
+                            if (firstError == null) firstError = error
+                            continue
+                        }
+                        if (task != null && target != null && target.accountId == account.id) {
+                            if (target.calendarUrl.isBlank()) continue
+                            val destUrl = "${target.calendarUrl}${task.id}.ics"
+                            if (task.icalUrl.isNotBlank() && task.icalUrl != destUrl) {
+                                val body = VtodoCodec.serializeTask(taskInput(task))
+                                val etag = client.moveVtodo(task.icalUrl, destUrl, body, task.etag)
+                                // A failed follow-up PUT must retry at the destination, never repeat MOVE.
+                                dao.recordTaskMove(task.id, destUrl, etag)
                             }
-                            // Persist updated VTODO (sectionId/title changes) with 412 conflict retry
-                            pushTaskWithConflictRetry(
-                                client = client,
-                                project = targetProject,
-                                task = task.copy(icalUrl = destUrl, etag = movedEtag)
-                            )
-                        } else if (task != null) {
-                            dao.clearTaskPendingSync(task.id)
+                            val moved = dao.getTask(task.id)
+                            if (moved != null && moved.projectId == target.id) {
+                                pushTaskWithConflictRetry(client, target, moved)
+                            }
+                            movingTasks.remove(task.id)
                         }
                     }
                     PendingOpType.DELETE_TASK -> {
-                        if (op.icalUrl.isNotBlank()) {
-                            client.deleteResource(op.icalUrl)
+                        if (op.icalUrl.isNotBlank() && !client.deleteTask(op.icalUrl, op.etag)) {
+                            // Even an unchanged remote task may have no ETag and no delta to pull.
+                            dao.invalidateProjectToken(account.id, op.icalUrl)
+                            if (firstError == null) firstError = message(R.string.caldav_delete_conflict)
                         }
                     }
                 }
                 dao.deletePendingOp(op.id)
             } catch (e: CalDavHttpException) {
                 val isPermanentHttp = e.statusCode in listOf(400, 403, 404, 405, 410)
-                if (isPermanentHttp) {
+                if (op.opType == PendingOpType.CREATE_PROJECT || op.opType == PendingOpType.MOVE_TASK) {
+                    dao.markPendingOpFailed(op.id, e.message ?: "HTTP ${e.statusCode}")
+                    if (!isPermanentHttp && e.statusCode != 412) throw e
+                    if (firstError == null) {
+                        val reason = if (op.opType == PendingOpType.CREATE_PROJECT) {
+                            R.string.caldav_project_pending
+                        } else {
+                            R.string.caldav_move_pending
+                        }
+                        firstError = "${message(reason)} (HTTP ${e.statusCode})"
+                    }
+                } else if (isPermanentHttp) {
                     // Non-retryable rejection: drop op, clear pendingSync only if no newer local mutation is queued
                     dao.deletePendingOp(op.id)
-                    if ((op.opType == PendingOpType.UPSERT_TASK || op.opType == PendingOpType.MOVE_TASK) &&
+                    if (op.opType == PendingOpType.UPSERT_TASK &&
                         dao.countPendingTaskMutations(op.entityId) == 0
                     ) {
                         dao.clearTaskPendingSync(op.entityId)
                     }
-                    if (firstDroppedError == null) {
-                        firstDroppedError = e.message ?: "HTTP ${e.statusCode}"
+                    if (firstError == null) {
+                        firstError = e.message ?: "HTTP ${e.statusCode}"
                     }
                 } else {
                     dao.markPendingOpFailed(op.id, e.message ?: "HTTP ${e.statusCode}")
@@ -749,7 +759,7 @@ class SyncRepository(
                 throw e
             }
         }
-        return firstDroppedError
+        return firstError
     }
 
     private suspend fun pushSection(
@@ -774,7 +784,7 @@ class SyncRepository(
         )
         if (!finalized && dao.getSection(section.id) == null && section.icalUrl.isBlank()) {
             // Section was deleted locally while its initial PUT was in flight; clean up remote copy
-            runCatching { client.deleteResource(url) }
+            runCatching { client.deleteTask(url, newEtag) }
         }
     }
 
@@ -810,16 +820,16 @@ class SyncRepository(
             if (dao.getTask(task.id) == null) {
                 // Task was deleted locally while its initial PUT was in flight; remove the newly created remote VTODO
                 if (task.icalUrl.isBlank()) {
-                    runCatching { client.deleteResource(url) }
+                    runCatching { client.deleteTask(url, upload.etag) }
                 }
             } else {
                 // A newer local edit landed while this PUT was in flight; ensure a follow-up sync runs
-                SyncWorker.enqueueImmediateSync(context)
+                enqueueSync()
             }
         }
     }
 
-    private suspend fun syncProjectResources(client: CalDavClient, project: ProjectEntity) {
+    private suspend fun syncProjectResources(client: CalDavClient, project: ProjectEntity, movingUrls: Set<String>) {
         val existingTasks = dao.getTasksByProject(project.id)
         val existingSections = dao.getSectionsByProject(project.id)
 
@@ -831,6 +841,7 @@ class SyncRepository(
         if (existingTasks.isEmpty() && existingSections.isEmpty() && project.syncToken.isBlank()) {
             val resources = client.fetchAllVtodos(project.calendarUrl)
             for (res in resources) {
+                if (res.icalUrl in movingUrls) continue
                 upsertRemoteResource(project.id, ids, res.icalUrl, res.etag, res.vtodoContent)
             }
             resolveOutOfOrderSectionLinks(project.id)
@@ -849,6 +860,7 @@ class SyncRepository(
                     deleteLocalResource(tasksByUrl[deletedUrl], sectionsByUrl[deletedUrl])
                 }
                 for (entry in delta.updatedUrls) {
+                    if (entry.icalUrl in movingUrls) continue
                     val localTask = tasksByUrl[entry.icalUrl]
                     if (localTask != null && localTask.pendingSync) continue
                     if (localTask != null && entry.etag.isNotBlank() && localTask.etag == entry.etag) continue
@@ -876,7 +888,7 @@ class SyncRepository(
         for (localTask in existingTasks) {
             if (localTask.pendingSync || localTask.icalUrl.isBlank()) continue
             if (DavXml.canonicalizeUrl(localTask.icalUrl) !in remoteByCanon) {
-                reminderScheduler.cancelForTask(localTask.id)
+                cancelReminder(localTask.id)
                 dao.deleteTaskById(localTask.id)
             }
         }
@@ -889,6 +901,7 @@ class SyncRepository(
         }
 
         for (entry in remoteEtags) {
+            if (entry.icalUrl in movingUrls) continue
             val localTask = tasksByUrl[entry.icalUrl]
             if (localTask != null && localTask.pendingSync) continue
             if (localTask != null && entry.etag.isNotBlank() && localTask.etag == entry.etag) continue
@@ -906,7 +919,7 @@ class SyncRepository(
     }
 
     private fun syncConflict() = IOException(
-        LocaleHelper.localizeContext(context, preferences.settings.value.language).getString(R.string.caldav_conflict)
+        message(R.string.caldav_conflict)
     )
 
     private suspend fun calendarIds(projectId: String) =
@@ -974,7 +987,7 @@ class SyncRepository(
     private suspend fun deleteLocalResource(previous: TaskEntity?, section: SectionEntity?) {
         val task = previous?.let { dao.getTask(it.id) }
         if (task != null && !task.pendingSync) {
-            reminderScheduler.cancelForTask(task.id)
+            cancelReminder(task.id)
             dao.deleteTaskById(task.id)
             return
         }

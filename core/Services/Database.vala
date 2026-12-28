@@ -882,26 +882,45 @@ public class Services.Database : GLib.Object {
         return true;
     }
 
+    private delegate G ReadRow<G> (Sqlite.Statement stmt);
+
+    // SQLite returns an error as well as DONE when a query stops producing rows.
+    // Backups must distinguish a failed read from an empty collection.
+    private Gee.ArrayList<G> read_rows<G> (string query, ReadRow<G> read) throws IOError {
+        Sqlite.Statement stmt;
+        if (db == null) {
+            throw new IOError.CLOSED ("Database closed");
+        }
+        if (db.prepare_v2 (query, -1, out stmt) != Sqlite.OK) {
+            throw new IOError.FAILED ("Cannot prepare query: %s", db.errmsg ());
+        }
+
+        var rows = new Gee.ArrayList<G> ();
+        int result;
+        while ((result = stmt.step ()) == Sqlite.ROW) {
+            rows.add (read (stmt));
+        }
+        if (result != Sqlite.DONE) {
+            throw new IOError.FAILED ("Incomplete database read: %s", db.errmsg ());
+        }
+        return rows;
+    }
+
     /*
         Sources
      */
 
+    internal Gee.ArrayList<Objects.Source> read_sources () throws IOError {
+        return read_rows<Objects.Source> ("SELECT * FROM Sources ORDER BY child_order;", _fill_source);
+    }
+
     public Gee.ArrayList<Objects.Source> get_sources_collection () {
-        Gee.ArrayList<Objects.Source> return_value = new Gee.ArrayList<Objects.Source> ();
-
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Sources ORDER BY child_order;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_source (stmt));
+        try {
+            return read_sources ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Source> ();
         }
-
-        return return_value;
     }
 
     private Objects.Source _fill_source (Sqlite.Statement stmt) {
@@ -1013,22 +1032,17 @@ public class Services.Database : GLib.Object {
         Projects
      */
 
+    internal Gee.ArrayList<Objects.Project> read_projects () throws IOError {
+        return read_rows<Objects.Project> ("SELECT * FROM Projects WHERE is_deleted = 0 ORDER BY child_order;", _fill_project);
+    }
+
     public Gee.ArrayList<Objects.Project> get_projects_collection () {
-        Gee.ArrayList<Objects.Project> return_value = new Gee.ArrayList<Objects.Project> ();
-
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Projects WHERE is_deleted = 0 ORDER BY child_order;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_project (stmt));
+        try {
+            return read_projects ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Project> ();
         }
-
-        return return_value;
     }
 
     public Objects.Project _fill_project (Sqlite.Statement stmt) {
@@ -1241,21 +1255,17 @@ public class Services.Database : GLib.Object {
      *   Labels
      */
 
+    internal Gee.ArrayList<Objects.Label> read_labels () throws IOError {
+        return read_rows<Objects.Label> ("SELECT * FROM Labels;", _fill_label);
+    }
+
     public Gee.ArrayList<Objects.Label> get_labels_collection () {
-        Gee.ArrayList<Objects.Label> return_value = new Gee.ArrayList<Objects.Label> ();
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Labels;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_label (stmt));
+        try {
+            return read_labels ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Label> ();
         }
-
-        return return_value;
     }
 
     public Objects.Label _fill_label (Sqlite.Statement stmt) {
@@ -1383,19 +1393,17 @@ public class Services.Database : GLib.Object {
         return db.changes () == 1;
     }
 
+    internal Gee.ArrayList<Objects.Section> read_sections () throws IOError {
+        return read_rows<Objects.Section> ("SELECT * FROM Sections WHERE is_deleted = 0;", _fill_section);
+    }
+
     public Gee.ArrayList<Objects.Section> get_sections_collection () {
-        Gee.ArrayList<Objects.Section> return_value = new Gee.ArrayList<Objects.Section> ();
-
-        Sqlite.Statement stmt;
-        sql = "SELECT * FROM Sections WHERE is_deleted = 0;";
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_section (stmt));
+        try {
+            return read_sections ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Section> ();
         }
-
-        return return_value;
     }
 
     public Objects.Section _fill_section (Sqlite.Statement stmt) {
@@ -1659,19 +1667,17 @@ public class Services.Database : GLib.Object {
         return success;
     }
 
+    internal Gee.ArrayList<Objects.Item> read_items () throws IOError {
+        return read_rows<Objects.Item> ("SELECT * FROM Items WHERE is_deleted = 0 AND is_trash = 0;", _fill_item);
+    }
+
     public Gee.ArrayList<Objects.Item> get_items_collection () {
-        Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
-        Sqlite.Statement stmt;
-
-        sql = "SELECT * FROM Items WHERE is_deleted = 0 AND is_trash = 0;";
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_item (stmt));
+        try {
+            return read_items ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Item> ();
         }
-
-        return return_value;
     }
 
     public Gee.ArrayList<Objects.Item> get_items_in_trash () {
@@ -1946,21 +1952,17 @@ public class Services.Database : GLib.Object {
         return db.changes () == 1;
     }
 
+    internal Gee.ArrayList<Objects.Reminder> read_reminders () throws IOError {
+        return read_rows<Objects.Reminder> ("SELECT id, item_id, type, due, mm_offset FROM Reminders;", _fill_reminder);
+    }
+
     public Gee.ArrayList<Objects.Reminder> get_reminders_collection () {
-        Gee.ArrayList<Objects.Reminder> return_value = new Gee.ArrayList<Objects.Reminder> ();
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT id, item_id, type, due, mm_offset FROM Reminders;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_reminder (stmt));
+        try {
+            return read_reminders ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Reminder> ();
         }
-
-        return return_value;
     }
 
     public Objects.Reminder _fill_reminder (Sqlite.Statement stmt) {
@@ -2037,21 +2039,17 @@ public class Services.Database : GLib.Object {
         return db.changes () == 1;
     }
 
+    internal Gee.ArrayList<Objects.Attachment> read_attachments () throws IOError {
+        return read_rows<Objects.Attachment> ("SELECT * FROM Attachments;", _fill_attachment);
+    }
+
     public Gee.ArrayList<Objects.Attachment> get_attachments_collection () {
-        Gee.ArrayList<Objects.Attachment> return_value = new Gee.ArrayList<Objects.Attachment> ();
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Attachments;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_attachment (stmt));
+        try {
+            return read_attachments ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Attachment> ();
         }
-
-        return return_value;
     }
 
     public Objects.Attachment _fill_attachment (Sqlite.Statement stmt) {
