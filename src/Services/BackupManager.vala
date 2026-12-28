@@ -145,101 +145,91 @@ public class Services.BackupManager : Object {
                mime_type == "application/x-zip-compressed";
     }
 
-    public string export_to_json () {
-        return Services.BackupExporter.get_default ().export_to_json ();
-    }
-
-    public void create_and_distribute_backup () {
+    public bool create_and_distribute_backup (bool automatic = true) {
         var backup_file = create_backup ();
-        if (backup_file != null) {
-            Services.LogService.get_default ().info ("BackupManager", "Backup created: %s".printf (backup_file.get_path ()));
-            Services.Settings.get_default ().settings.set_string ("backup-last-date", new GLib.DateTime.now_local ().to_string ());
-            copy_to_extra_folders (backup_file);
-            prune_old_backups ();
-            Util.trim_memory ();
-        } else {
-            Services.LogService.get_default ().warn ("BackupManager", "Backup failed — create_backup returned null");
-            var toast = new Adw.Toast (_("Automatic backup failed")) {
-                priority = Adw.ToastPriority.HIGH
-            };
-            Services.EventBus.get_default ().send_toast (toast);
+        if (backup_file == null) {
+            Services.LogService.get_default ().warn ("BackupManager", "Failed to create JSON backup");
+            if (automatic) {
+                Services.EventBus.get_default ().send_toast (new Adw.Toast (_("Automatic backup failed")) {
+                    priority = Adw.ToastPriority.HIGH
+                });
+            }
+            return false;
         }
+        Services.LogService.get_default ().info ("BackupManager", "Backup created: %s".printf (backup_file.get_path ()));
+        if (!distribute_backup (backup_file)) return false;
+        Services.Settings.get_default ().settings.set_string ("backup-last-date", new GLib.DateTime.now_local ().to_string ());
+        return true;
     }
 
     public GLib.File? create_backup () {
-        DirUtils.create_with_parents (path, 0700);
-        var datetime = new GLib.DateTime.now_local ();
-        var file_name = "Planlet-backup-%s.json".printf (datetime.format ("%Y-%m-%d_%H-%M-%S"));
-        var file_path = Path.build_filename (path, file_name);
-
-        var file = File.new_for_path (file_path);
-
-        try {
-            var stream = file.create (FileCreateFlags.PRIVATE, null);
-            size_t bytes_written;
-            stream.write_all (export_to_json ().data, out bytes_written, null);
-            stream.close (null);
-
-            if (file.query_exists ()) {
-                var backup = new Objects.Backup.metadata_from_file (file);
-                if (_backups != null) {
-                    _backups.add (backup);
-                }
-                backup_added (backup);
-                return file;
-            }
-        } catch (Error e) {
-            debug ("Error: %s\n", e.message);
-        }
-
-        return null;
+        int unused;
+        return write_backup_file (false, out unused);
     }
 
     public bool create_and_distribute_full_zip_backup (out int bundled_files) {
         var backup_file = create_full_zip_backup (out bundled_files);
-        if (backup_file != null) {
-            Services.LogService.get_default ().info (
-                "BackupManager",
-                "Full ZIP backup created: %s (%d attachment files)".printf (backup_file.get_path (), bundled_files)
-            );
-            copy_to_extra_folders (backup_file);
-            prune_old_backups ();
-            Util.trim_memory ();
-            return true;
+        if (backup_file == null) {
+            return false;
         }
-        return false;
+        Services.LogService.get_default ().info (
+            "BackupManager",
+            "Full ZIP backup created: %s (%d attachment files)".printf (backup_file.get_path (), bundled_files)
+        );
+        return distribute_backup (backup_file);
     }
 
     public GLib.File? create_full_zip_backup (out int bundled_files) {
+        return write_backup_file (true, out bundled_files);
+    }
+
+    private GLib.File? write_backup_file (bool full, out int bundled_files) {
         bundled_files = 0;
         DirUtils.create_with_parents (path, 0700);
-        var datetime = new GLib.DateTime.now_local ();
-        var file_name = "Planlet-full-backup-%s.zip".printf (datetime.format ("%Y-%m-%d_%H-%M-%S"));
-        var file_path = Path.build_filename (path, file_name);
+        string timestamp = new GLib.DateTime.now_local ().format ("%Y-%m-%d_%H-%M-%S");
+        string name = full ? "Planlet-full-backup-%s.zip".printf (timestamp) : "Planlet-backup-%s.json".printf (timestamp);
+        var directory = File.new_for_path (path);
+        var file = directory.get_child (name);
+        var staging = directory.get_child (".%s.tmp".printf (Uuid.string_random ()));
+        var exporter = Services.BackupExporter.get_default ();
 
-        if (!Services.BackupExporter.get_default ().export_to_zip (file_path, out bundled_files)) {
-            return null;
-        }
-
-        var file = File.new_for_path (file_path);
-        if (file.query_exists ()) {
-            var backup = new Objects.Backup.metadata_from_file (file);
+        // Only publish a complete file. A failed write must never enter the retention list.
+        try {
+            if (full) {
+                if (!exporter.export_to_zip (staging.get_path (), out bundled_files)) {
+                    return null;
+                }
+            } else {
+                string? json = exporter.export_to_json ();
+                if (json == null) {
+                    return null;
+                }
+                staging.replace_contents (json.data, null, false, FileCreateFlags.PRIVATE, null);
+            }
+            var backup = new Objects.Backup.metadata_from_file (staging);
+            if (!backup.valid ()) {
+                bundled_files = 0;
+                return null;
+            }
+            staging.move (file, FileCopyFlags.NONE);
+            backup.path = file.get_path ();
             if (_backups != null) {
                 _backups.add (backup);
             }
             backup_added (backup);
             return file;
+        } catch (Error e) {
+            bundled_files = 0;
+            debug ("Failed to write backup: %s", e.message);
+            return null;
+        } finally {
+            FileUtils.unlink (staging.get_path ());
         }
-
-        return null;
     }
 
-    private void copy_to_extra_folders (GLib.File source_file) {
+    private bool distribute_backup (GLib.File source_file) {
+        bool copied = true;
         var extra_folders = Services.Settings.get_default ().settings.get_strv ("backup-extra-folders");
-        if (extra_folders.length == 0) {
-            Services.LogService.get_default ().debug ("BackupManager", "No extra folders configured, skipping copy");
-            return;
-        }
 
         foreach (var folder_path in extra_folders) {
             var dest = File.new_for_path (folder_path + "/" + source_file.get_basename ());
@@ -247,6 +237,7 @@ public class Services.BackupManager : Object {
                 source_file.copy (dest, GLib.FileCopyFlags.OVERWRITE);
                 Services.LogService.get_default ().info ("BackupManager", "Backup copied to: %s".printf (folder_path));
             } catch (Error e) {
+                copied = false;
                 Services.LogService.get_default ().warn ("BackupManager", "Failed to copy backup to %s: %s".printf (folder_path, e.message));
                 var toast = new Adw.Toast (_("Failed to copy backup to %s").printf (folder_path)) {
                     priority = Adw.ToastPriority.HIGH
@@ -254,6 +245,11 @@ public class Services.BackupManager : Object {
                 Services.EventBus.get_default ().send_toast (toast);
             }
         }
+        if (copied) {
+            prune_old_backups ();
+        }
+        Util.trim_memory ();
+        return copied;
     }
 
     public void add_extra_folder (string folder_path) {
@@ -387,9 +383,9 @@ public class Services.BackupManager : Object {
         return null;
     }
 
-    public void patch_backup (Objects.Backup backup) {
+    public string? patch_backup (Objects.Backup backup) {
         if (!backup.load_full ()) {
-            return;
+            return _("Selected file is invalid");
         }
 
         // Open and verify ZIP archive before touching the current database or settings.
@@ -399,175 +395,18 @@ public class Services.BackupManager : Object {
                 zip_reader = new Utils.ZipArchive.Reader.from_file (backup.path);
             } catch (Error e) {
                 warning ("Failed to open ZIP backup for attachment extraction: %s", e.message);
-                Services.EventBus.get_default ().send_toast (
-                    Util.get_default ().create_toast (_("Failed to open ZIP backup: %s").printf (e.message))
-                );
-                backup.unload ();
-                return;
+                return _("Failed to open ZIP backup: %s").printf (e.message);
             }
         }
 
         var db = Services.Database.get_default ();
-        var store = Services.Store.instance ();
-        string data_dir = Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet");
-        string rollback_path = Path.build_filename (data_dir, "database.db.pre-restore");
-        bool has_snapshot = db.snapshot_database_file (rollback_path);
-
-        // Clear Database and in-memory store, then re-open silently so MainWindow.on_database_opened
-        // does not create a bogus Inbox/default labels on the empty DB mid-restore.
-        db.clear_database ();
-        store.reset_cache ();
-        db.init_database (false);
-
-        bool restore_ok = db.is_opened && db.begin_transaction ();
-        if (restore_ok) {
-            bool has_local_source = false;
-            foreach (Objects.Source source in backup.sources) {
-                if (source.source_type == SourceType.LOCAL || source.id == SourceType.LOCAL.to_string ()) {
-                    has_local_source = true;
-                }
-                store.insert_source (source);
-            }
-            if (!has_local_source) {
-                Util.get_default ().create_local_source ();
-            }
-
-            // Create Labels
-            foreach (Objects.Label item in backup.labels) {
-                store.insert_label (item);
-            }
-
-            // Create Projects (top-level first, then subprojects in parent-first passes)
-            var pending_subprojects = new Gee.ArrayList<Objects.Project> ();
-            foreach (Objects.Project item in backup.projects) {
-                if (item.parent_id == "") {
-                    store.insert_project (item);
-                } else {
-                    pending_subprojects.add (item);
-                }
-            }
-            bool proj_progress = true;
-            while (proj_progress && pending_subprojects.size > 0) {
-                proj_progress = false;
-                var remaining = new Gee.ArrayList<Objects.Project> ();
-                foreach (Objects.Project item in pending_subprojects) {
-                    Objects.Project ? parent = store.get_project (item.parent_id);
-                    if (parent != null) {
-                        parent.add_subproject_if_not_exists (item);
-                        proj_progress = true;
-                    } else {
-                        remaining.add (item);
-                    }
-                }
-                pending_subprojects = remaining;
-            }
-            foreach (Objects.Project orphan in pending_subprojects) {
-                orphan.parent_id = "";
-                store.insert_project (orphan);
-            }
-
-            // Create Sections
-            foreach (Objects.Section item in backup.sections) {
-                Objects.Project ? project = store.get_project (item.project_id);
-                if (project != null) {
-                    project.add_section_if_not_exists (item);
-                }
-            }
-
-            // Create Items (top-level first, then subtasks in parent-first passes)
-            var pending_subitems = new Gee.ArrayList<Objects.Item> ();
-            foreach (Objects.Item item in backup.items) {
-                if (item.has_parent) {
-                    pending_subitems.add (item);
-                } else if (item.section_id != "") {
-                    Objects.Section ? section = store.get_section (item.section_id);
-                    if (section != null) {
-                        section.add_item_if_not_exists (item);
-                    } else {
-                        Objects.Project ? project = store.get_project (item.project_id);
-                        if (project != null) {
-                            item.section_id = "";
-                            project.add_item_if_not_exists (item);
-                        }
-                    }
-                } else {
-                    Objects.Project ? project = store.get_project (item.project_id);
-                    if (project != null) {
-                        project.add_item_if_not_exists (item);
-                    }
-                }
-            }
-            bool item_progress = true;
-            while (item_progress && pending_subitems.size > 0) {
-                item_progress = false;
-                var remaining = new Gee.ArrayList<Objects.Item> ();
-                foreach (Objects.Item item in pending_subitems) {
-                    Objects.Item ? parent = store.get_item (item.parent_id);
-                    if (parent != null) {
-                        parent.add_item_if_not_exists (item);
-                        item_progress = true;
-                    } else {
-                        remaining.add (item);
-                    }
-                }
-                pending_subitems = remaining;
-            }
-            foreach (Objects.Item orphan in pending_subitems) {
-                orphan.parent_id = "";
-                Objects.Project ? project = store.get_project (orphan.project_id);
-                if (project != null) {
-                    project.add_item_if_not_exists (orphan);
-                }
-            }
-
-            // Restore Reminders
-            foreach (Objects.Reminder reminder in backup.reminders) {
-                if (store.get_item (reminder.item_id) != null) {
-                    store.insert_reminder (reminder);
-                }
-            }
-
-            // Restore Attachments (extract bundled files when restoring a ZIP backup)
-            string attachments_root = Path.build_filename (data_dir, "attachments");
-            foreach (Objects.Attachment attachment in backup.attachments) {
-                if (store.get_item (attachment.item_id) == null) {
-                    continue;
-                }
-
-                if (zip_reader != null && attachment.archive_path != "" && zip_reader.has_entry (attachment.archive_path)) {
-                    try {
-                        string safe_id = Utils.ZipArchive.sanitize_filename (attachment.id);
-                        string safe_name = Utils.ZipArchive.sanitize_filename (
-                            attachment.file_name != "" ? attachment.file_name : "attachment"
-                        );
-                        string dest_path = Path.build_filename (attachments_root, safe_id, safe_name);
-                        zip_reader.extract_entry_to_file (attachment.archive_path, dest_path);
-                        attachment.file_path = File.new_for_path (dest_path).get_uri ();
-                    } catch (Error e) {
-                        warning ("Failed to extract attachment '%s': %s", attachment.file_name, e.message);
-                    }
-                }
-
-                store.insert_attachment (attachment);
-            }
-
-            restore_ok = db.commit_transaction ();
+        bool started = db.is_opened && db.begin_transaction ();
+        if (!started || !write_backup (db, backup, zip_reader) || !db.commit_transaction ()) {
+            if (started) db.rollback_transaction ();
+            return _("Failed to restore backup. Previous data was kept.");
         }
 
-        if (!restore_ok) {
-            db.rollback_transaction ();
-            if (has_snapshot) {
-                db.restore_database_file (rollback_path);
-                store.reset_cache ();
-            }
-            FileUtils.unlink (rollback_path);
-            backup.unload ();
-            Services.EventBus.get_default ().send_toast (
-                Util.get_default ().create_toast (_("Failed to restore backup; previous data was kept"))
-            );
-            return;
-        }
-
+        Services.Store.instance ().reset_cache ();
         // Reset only database-ID-bound settings so user preferences (theme, language, backup folders, etc.) stay intact.
         var gsettings = Services.Settings.get_default ().settings;
         gsettings.reset ("home-view");
@@ -576,13 +415,61 @@ public class Services.BackupManager : Object {
         gsettings.set_string ("local-inbox-project-id", backup.local_inbox_project_id);
         gsettings.set_string ("dated-pages-project-id", backup.dated_pages_project_id);
 
-        if (has_snapshot) {
-            FileUtils.unlink (rollback_path);
-        }
-
         backup.unload ();
         Util.trim_memory ();
         show_message ();
+        return null;
+    }
+
+    private bool write_backup (Services.Database db, Objects.Backup backup, Utils.ZipArchive.Reader? archive) {
+        if (!db.clear_for_restore ()) return false;
+
+        bool has_local = false;
+        foreach (var source in backup.sources) {
+            if (!db.insert_source (source)) return false;
+            if (source.source_type == SourceType.LOCAL) has_local = true;
+        }
+        if (!has_local) {
+            var local = new Objects.Source ();
+            local.id = SourceType.LOCAL.to_string ();
+            local.source_type = SourceType.LOCAL;
+            local.display_name = _("On This Computer");
+            if (!db.insert_source (local)) return false;
+        }
+        foreach (var label in backup.labels) {
+            if (!db.insert_label (label)) return false;
+        }
+        foreach (var project in backup.projects) {
+            if (!db.insert_project (project)) return false;
+        }
+        foreach (var section in backup.sections) {
+            if (!db.insert_section (section)) return false;
+        }
+        foreach (var item in backup.items) {
+            if (!db.insert_item (item)) return false;
+        }
+        foreach (var reminder in backup.reminders) {
+            if (!db.insert_reminder (reminder)) return false;
+        }
+
+        // Never overwrite a file still referenced by the pre-restore database.
+        string root = Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet",
+                                           "attachments", GLib.Uuid.string_random ());
+        foreach (var attachment in backup.attachments) {
+            if (archive != null && attachment.archive_path != "") {
+                try {
+                    string path = Path.build_filename (root, Utils.ZipArchive.sanitize_filename (attachment.id),
+                        Utils.ZipArchive.sanitize_filename (attachment.file_name != "" ? attachment.file_name : "attachment"));
+                    archive.extract_entry_to_file (attachment.archive_path, path);
+                    attachment.file_path = File.new_for_path (path).get_uri ();
+                } catch (Error e) {
+                    warning ("Failed to extract attachment: %s", e.message);
+                    return false;
+                }
+            }
+            if (!db.insert_attachment (attachment)) return false;
+        }
+        return true;
     }
 
     private void show_message () {

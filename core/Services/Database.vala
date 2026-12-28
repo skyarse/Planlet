@@ -224,45 +224,21 @@ public class Services.Database : GLib.Object {
         db.exec ("ROLLBACK;", null, null);
     }
 
-    public bool snapshot_database_file (string dest_path) {
-        if (db != null) {
-            db.exec ("PRAGMA wal_checkpoint(TRUNCATE);", null, out errormsg);
-        }
-        string src_path = db_path != null && db_path.length > 0
-            ? db_path
-            : Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet", "database.db");
-        File src = File.new_for_path (src_path);
-        if (!src.query_exists ()) {
-            return false;
-        }
-        try {
-            File dest = File.new_for_path (dest_path);
-            src.copy (dest, FileCopyFlags.OVERWRITE, null, null);
-            return true;
-        } catch (Error e) {
-            warning ("Failed to snapshot database: %s", e.message);
-            return false;
-        }
-    }
-
-    public bool restore_database_file (string src_path) {
-        File src = File.new_for_path (src_path);
-        if (!src.query_exists ()) {
-            return false;
-        }
-        clear_database ();
-        string dest_path = db_path != null && db_path.length > 0
-            ? db_path
-            : Path.build_filename (Environment.get_user_data_dir (), "io.github.skyarse.Planlet", "database.db");
-        try {
-            File dest = File.new_for_path (dest_path);
-            src.copy (dest, FileCopyFlags.OVERWRITE, null, null);
-            init_database (false);
-            return is_opened;
-        } catch (Error e) {
-            warning ("Failed to restore database snapshot: %s", e.message);
-            return false;
-        }
+    // Keep the original rows in SQLite's rollback journal/WAL until every insert succeeds.
+    public bool clear_for_restore () {
+        if (db == null || db.get_autocommit () != 0) return false;
+        return db.exec ("""
+            DELETE FROM Attachments;
+            DELETE FROM Reminders;
+            DELETE FROM Items;
+            DELETE FROM Sections;
+            DELETE FROM Projects;
+            DELETE FROM Labels;
+            DELETE FROM Sources;
+            DELETE FROM Queue;
+            DELETE FROM CurTempIds;
+            DELETE FROM OEvents;
+        """, null, out errormsg) == Sqlite.OK;
     }
 
     private void create_tables () {
@@ -906,26 +882,45 @@ public class Services.Database : GLib.Object {
         return true;
     }
 
+    private delegate G ReadRow<G> (Sqlite.Statement stmt);
+
+    // SQLite returns an error as well as DONE when a query stops producing rows.
+    // Backups must distinguish a failed read from an empty collection.
+    private Gee.ArrayList<G> read_rows<G> (string query, ReadRow<G> read) throws IOError {
+        Sqlite.Statement stmt;
+        if (db == null) {
+            throw new IOError.CLOSED ("Database closed");
+        }
+        if (db.prepare_v2 (query, -1, out stmt) != Sqlite.OK) {
+            throw new IOError.FAILED ("Cannot prepare query: %s", db.errmsg ());
+        }
+
+        var rows = new Gee.ArrayList<G> ();
+        int result;
+        while ((result = stmt.step ()) == Sqlite.ROW) {
+            rows.add (read (stmt));
+        }
+        if (result != Sqlite.DONE) {
+            throw new IOError.FAILED ("Incomplete database read: %s", db.errmsg ());
+        }
+        return rows;
+    }
+
     /*
         Sources
      */
 
+    internal Gee.ArrayList<Objects.Source> read_sources () throws IOError {
+        return read_rows<Objects.Source> ("SELECT * FROM Sources ORDER BY child_order;", _fill_source);
+    }
+
     public Gee.ArrayList<Objects.Source> get_sources_collection () {
-        Gee.ArrayList<Objects.Source> return_value = new Gee.ArrayList<Objects.Source> ();
-
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Sources ORDER BY child_order;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_source (stmt));
+        try {
+            return read_sources ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Source> ();
         }
-
-        return return_value;
     }
 
     private Objects.Source _fill_source (Sqlite.Statement stmt) {
@@ -957,7 +952,7 @@ public class Services.Database : GLib.Object {
                 $updated_at, $is_visible, $child_order, $sync_server, $last_sync, $data);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", source.id);
         set_parameter_str (stmt, "$source_type", source.source_type.to_string ());
         set_parameter_str (stmt, "$display_name", source.display_name);
@@ -975,7 +970,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool delete_source (Objects.Source source) {
@@ -1037,22 +1032,17 @@ public class Services.Database : GLib.Object {
         Projects
      */
 
+    internal Gee.ArrayList<Objects.Project> read_projects () throws IOError {
+        return read_rows<Objects.Project> ("SELECT * FROM Projects WHERE is_deleted = 0 ORDER BY child_order;", _fill_project);
+    }
+
     public Gee.ArrayList<Objects.Project> get_projects_collection () {
-        Gee.ArrayList<Objects.Project> return_value = new Gee.ArrayList<Objects.Project> ();
-
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Projects WHERE is_deleted = 0 ORDER BY child_order;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_project (stmt));
+        try {
+            return read_projects ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Project> ();
         }
-
-        return return_value;
     }
 
     public Objects.Project _fill_project (Sqlite.Statement stmt) {
@@ -1102,7 +1092,7 @@ public class Services.Database : GLib.Object {
                 $inbox_section_hidded, $sync_id, $source_id, $calendar_url, $sorted_by, $calendar_source_uid, $markdown_setting, $extra_data);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", project.id);
         set_parameter_str (stmt, "$name", project.name);
         set_parameter_str (stmt, "$color", project.color);
@@ -1138,7 +1128,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool delete_project (Objects.Project project) {
@@ -1265,21 +1255,17 @@ public class Services.Database : GLib.Object {
      *   Labels
      */
 
+    internal Gee.ArrayList<Objects.Label> read_labels () throws IOError {
+        return read_rows<Objects.Label> ("SELECT * FROM Labels;", _fill_label);
+    }
+
     public Gee.ArrayList<Objects.Label> get_labels_collection () {
-        Gee.ArrayList<Objects.Label> return_value = new Gee.ArrayList<Objects.Label> ();
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Labels;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_label (stmt));
+        try {
+            return read_labels ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Label> ();
         }
-
-        return return_value;
     }
 
     public Objects.Label _fill_label (Sqlite.Statement stmt) {
@@ -1305,7 +1291,7 @@ public class Services.Database : GLib.Object {
                 $is_deleted, $is_favorite, $backend_type, $source_id);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", label.id);
         set_parameter_str (stmt, "$name", label.name);
         set_parameter_str (stmt, "$color", label.color);
@@ -1383,7 +1369,7 @@ public class Services.Database : GLib.Object {
             $collapsed, $is_deleted, $is_archived, $color, $description, $hidded, $extra_data);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", section.id);
         set_parameter_str (stmt, "$name", section.name);
         set_parameter_str (stmt, "$archived_at", section.archived_at);
@@ -1404,22 +1390,20 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
+    }
+
+    internal Gee.ArrayList<Objects.Section> read_sections () throws IOError {
+        return read_rows<Objects.Section> ("SELECT * FROM Sections WHERE is_deleted = 0;", _fill_section);
     }
 
     public Gee.ArrayList<Objects.Section> get_sections_collection () {
-        Gee.ArrayList<Objects.Section> return_value = new Gee.ArrayList<Objects.Section> ();
-
-        Sqlite.Statement stmt;
-        sql = "SELECT * FROM Sections WHERE is_deleted = 0;";
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_section (stmt));
+        try {
+            return read_sections ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Section> ();
         }
-
-        return return_value;
     }
 
     public Objects.Section _fill_section (Sqlite.Statement stmt) {
@@ -1572,7 +1556,7 @@ public class Services.Database : GLib.Object {
                 $responsible_uid, $is_trash);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", item.id);
         set_parameter_str (stmt, "$content", item.content);
         set_parameter_str (stmt, "$description", item.description);
@@ -1604,7 +1588,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool insert_items_transaction (Gee.ArrayList<Objects.Item> items) {
@@ -1683,19 +1667,17 @@ public class Services.Database : GLib.Object {
         return success;
     }
 
+    internal Gee.ArrayList<Objects.Item> read_items () throws IOError {
+        return read_rows<Objects.Item> ("SELECT * FROM Items WHERE is_deleted = 0 AND is_trash = 0;", _fill_item);
+    }
+
     public Gee.ArrayList<Objects.Item> get_items_collection () {
-        Gee.ArrayList<Objects.Item> return_value = new Gee.ArrayList<Objects.Item> ();
-        Sqlite.Statement stmt;
-
-        sql = "SELECT * FROM Items WHERE is_deleted = 0 AND is_trash = 0;";
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_item (stmt));
+        try {
+            return read_items ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Item> ();
         }
-
-        return return_value;
     }
 
     public Gee.ArrayList<Objects.Item> get_items_in_trash () {
@@ -1829,7 +1811,7 @@ public class Services.Database : GLib.Object {
             WHERE id=$id;
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$content", item.content);
         set_parameter_str (stmt, "$description", item.description);
         set_parameter_str (stmt, "$due", item.due.to_string ());
@@ -1861,7 +1843,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool move_item (Objects.Item item) {
@@ -1877,7 +1859,7 @@ public class Services.Database : GLib.Object {
             WHERE id=$id;
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$section_id", item.section_id);
         set_parameter_str (stmt, "$project_id", item.project_id);
         set_parameter_str (stmt, "$parent_id", item.parent_id);
@@ -1890,7 +1872,7 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
     }
 
     public bool complete_item (Objects.Item item, bool old_checked) {
@@ -1954,7 +1936,7 @@ public class Services.Database : GLib.Object {
             VALUES ($id, $item_id, $type, $due, $mm_offset);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", reminder.id);
         set_parameter_str (stmt, "$item_id", reminder.item_id);
         set_parameter_str (stmt, "$type", reminder.reminder_type.to_string ());
@@ -1967,24 +1949,20 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
+    }
+
+    internal Gee.ArrayList<Objects.Reminder> read_reminders () throws IOError {
+        return read_rows<Objects.Reminder> ("SELECT id, item_id, type, due, mm_offset FROM Reminders;", _fill_reminder);
     }
 
     public Gee.ArrayList<Objects.Reminder> get_reminders_collection () {
-        Gee.ArrayList<Objects.Reminder> return_value = new Gee.ArrayList<Objects.Reminder> ();
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT id, item_id, type, due, mm_offset FROM Reminders;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_reminder (stmt));
+        try {
+            return read_reminders ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Reminder> ();
         }
-
-        return return_value;
     }
 
     public Objects.Reminder _fill_reminder (Sqlite.Statement stmt) {
@@ -2044,7 +2022,7 @@ public class Services.Database : GLib.Object {
             VALUES ($id, $item_id, $file_type, $file_name, $file_size, $file_path);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$id", attachment.id);
         set_parameter_str (stmt, "$item_id", attachment.item_id);
         set_parameter_str (stmt, "$file_type", attachment.file_type);
@@ -2058,24 +2036,20 @@ public class Services.Database : GLib.Object {
             return false;
         }
 
-        return true;
+        return db.changes () == 1;
+    }
+
+    internal Gee.ArrayList<Objects.Attachment> read_attachments () throws IOError {
+        return read_rows<Objects.Attachment> ("SELECT * FROM Attachments;", _fill_attachment);
     }
 
     public Gee.ArrayList<Objects.Attachment> get_attachments_collection () {
-        Gee.ArrayList<Objects.Attachment> return_value = new Gee.ArrayList<Objects.Attachment> ();
-        Sqlite.Statement stmt;
-
-        sql = """
-            SELECT * FROM Attachments;
-        """;
-
-        db.prepare_v2 (sql, sql.length, out stmt);
-
-        while (stmt.step () == Sqlite.ROW) {
-            return_value.add (_fill_attachment (stmt));
+        try {
+            return read_attachments ();
+        } catch (IOError e) {
+            warning ("%s", e.message);
+            return new Gee.ArrayList<Objects.Attachment> ();
         }
-
-        return return_value;
     }
 
     public Objects.Attachment _fill_attachment (Sqlite.Statement stmt) {
@@ -2457,8 +2431,8 @@ public class Services.Database : GLib.Object {
         sql = """
             SELECT * FROM OEvents
                 WHERE object_id = $object_id
-                AND (event_date >= DATETIME('now', '-%d days')
-                AND event_date <= DATETIME('now', '-%d days'))
+                AND (event_date >= DATETIME('now', 'localtime', '-%d days')
+                AND event_date <= DATETIME('now', 'localtime', '-%d days'))
             ORDER BY event_date DESC
         """.printf (end_week, start_week);
 

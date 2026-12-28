@@ -46,7 +46,9 @@ public class Layouts.FilterPaneChild : Gtk.FlowBoxChild {
 
         var title_label = new Gtk.Label (filter_type.name) {
             margin_start = 3,
-            ellipsize = Pango.EllipsizeMode.END
+            wrap = true,
+            wrap_mode = Pango.WrapMode.WORD_CHAR,
+            xalign = 0
         };
 
         var indicator_widget = new Adw.Bin () {

@@ -219,22 +219,11 @@ public class Util : GLib.Object {
     }
 
     public string get_theme_name () {
-        string returned = "";
-        int appearance_mode = Services.Settings.get_default ().settings.get_enum ("appearance");
-        
-        switch (appearance_mode) {
-            case 0:
-                returned = _("Light");
-                break;
-            case 1:
-                returned = _("Dark");
-                break;
-            case 2:
-                returned = _("Dark Blue");
-                break;
-        }
-
-        return returned;
+        var settings = Services.Settings.get_default ().settings;
+        if (settings.get_boolean ("system-appearance")) return _("System Default");
+        if (!settings.get_boolean ("dark-mode")) return _("Light");
+        return Appearance.parse (settings.get_enum ("appearance")) == Appearance.DARK_BLUE
+            ? _("Dark Blue") : _("Dark");
     }
 
     private static bool orig_locale_captured = false;

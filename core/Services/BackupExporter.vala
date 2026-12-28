@@ -65,7 +65,18 @@ public class Services.BackupExporter : Object {
         }
     }
 
-    public string export_to_json (Gee.HashMap<string, string>? attachment_archive_paths = null) {
+    public string? export_to_json (Gee.HashMap<string, string>? attachment_archive_paths = null) {
+        try {
+            return build_json (attachment_archive_paths, null);
+        } catch (Error e) {
+            debug ("Cannot export backup: %s", e.message);
+            return null;
+        }
+    }
+
+    private string build_json (Gee.HashMap<string, string>? attachment_archive_paths,
+                               Utils.ZipArchive.Writer? writer) throws Error {
+        var db = Services.Database.get_default ();
         var builder = new Json.Builder ();
 
         builder.begin_object ();
@@ -87,7 +98,7 @@ public class Services.BackupExporter : Object {
         // Sources
         builder.set_member_name ("sources");
         builder.begin_array ();
-        foreach (Objects.Source source in Services.Database.get_default ().get_sources_collection ()) {
+        foreach (Objects.Source source in db.read_sources ()) {
             builder.begin_object ();
             builder.set_member_name ("id"); builder.add_string_value (safe (source.id));
             builder.set_member_name ("display_name"); builder.add_string_value (safe (source.display_name));
@@ -108,7 +119,7 @@ public class Services.BackupExporter : Object {
         // Labels
         builder.set_member_name ("labels");
         builder.begin_array ();
-        foreach (Objects.Label label in Services.Database.get_default ().get_labels_collection ()) {
+        foreach (Objects.Label label in db.read_labels ()) {
             label.disconnect_store_signals ();
             builder.begin_object ();
             builder.set_member_name ("id"); builder.add_string_value (safe (label.id));
@@ -125,7 +136,7 @@ public class Services.BackupExporter : Object {
         // Projects
         builder.set_member_name ("projects");
         builder.begin_array ();
-        foreach (Objects.Project project in Services.Database.get_default ().get_projects_collection ()) {
+        foreach (Objects.Project project in db.read_projects ()) {
             project.disconnect_store_signals ();
             builder.begin_object ();
             builder.set_member_name ("id"); builder.add_string_value (safe (project.id));
@@ -160,7 +171,7 @@ public class Services.BackupExporter : Object {
         // Sections
         builder.set_member_name ("sections");
         builder.begin_array ();
-        foreach (Objects.Section section in Services.Database.get_default ().get_sections_collection ()) {
+        foreach (Objects.Section section in db.read_sections ()) {
             section.disconnect_store_signals ();
             builder.begin_object ();
             builder.set_member_name ("id"); builder.add_string_value (safe (section.id));
@@ -180,7 +191,7 @@ public class Services.BackupExporter : Object {
         // Items
         builder.set_member_name ("items");
         builder.begin_array ();
-        foreach (Objects.Item item in Services.Database.get_default ().get_items_collection ()) {
+        foreach (Objects.Item item in db.read_items ()) {
             builder.begin_object ();
             builder.set_member_name ("id"); builder.add_string_value (safe (item.id));
             builder.set_member_name ("content"); builder.add_string_value (safe (item.content));
@@ -215,7 +226,7 @@ public class Services.BackupExporter : Object {
         // Reminders
         builder.set_member_name ("reminders");
         builder.begin_array ();
-        foreach (Objects.Reminder reminder in Services.Database.get_default ().get_reminders_collection ()) {
+        foreach (Objects.Reminder reminder in db.read_reminders ()) {
             if (reminder.is_deleted != 0) {
                 continue;
             }
@@ -235,7 +246,7 @@ public class Services.BackupExporter : Object {
         // Attachments
         builder.set_member_name ("attachments");
         builder.begin_array ();
-        foreach (Objects.Attachment attachment in Services.Database.get_default ().get_attachments_collection ()) {
+        foreach (Objects.Attachment attachment in db.read_attachments ()) {
             builder.begin_object ();
             builder.set_member_name ("id"); builder.add_string_value (safe (attachment.id));
             builder.set_member_name ("item_id"); builder.add_string_value (safe (attachment.item_id));
@@ -243,7 +254,20 @@ public class Services.BackupExporter : Object {
             builder.set_member_name ("file_name"); builder.add_string_value (safe (attachment.file_name));
             builder.set_member_name ("file_size"); builder.add_string_value (safe (attachment.file_size));
             builder.set_member_name ("file_path"); builder.add_string_value (safe (attachment.file_path));
-            if (attachment_archive_paths != null && attachment_archive_paths.has_key (attachment.id)) {
+            if (writer != null) {
+                var src = resolve_attachment_file (attachment.file_path);
+                if (src == null || src.query_file_type (FileQueryInfoFlags.NONE) != FileType.REGULAR) {
+                    throw new IOError.NOT_FOUND ("Unavailable attachment: %s", safe (attachment.file_name));
+                }
+                string name = safe (attachment.file_name).strip ();
+                if (name == "") name = src.get_basename () ?? "attachment";
+                string entry = "attachments/%s/%s".printf (
+                    Utils.ZipArchive.sanitize_filename (attachment.id), Utils.ZipArchive.sanitize_filename (name)
+                );
+                writer.add_file (entry, src);
+                builder.set_member_name ("archive_path");
+                builder.add_string_value (entry);
+            } else if (attachment_archive_paths != null && attachment_archive_paths.has_key (attachment.id)) {
                 builder.set_member_name ("archive_path");
                 builder.add_string_value (attachment_archive_paths[attachment.id]);
             }
@@ -272,43 +296,14 @@ public class Services.BackupExporter : Object {
     public bool export_to_zip (string dest_path, out int bundled_files) {
         bundled_files = 0;
         var writer = new Utils.ZipArchive.Writer ();
-        var archive_paths = new Gee.HashMap<string, string> ();
-
-        foreach (Objects.Attachment attachment in Services.Database.get_default ().get_attachments_collection ()) {
-            GLib.File? src = resolve_attachment_file (attachment.file_path);
-            if (src == null) {
-                continue;
-            }
-            try {
-                if (!src.query_exists ()) {
-                    continue;
-                }
-                if (src.query_file_type (GLib.FileQueryInfoFlags.NONE) != GLib.FileType.REGULAR) {
-                    continue;
-                }
-
-                string safe_id = Utils.ZipArchive.sanitize_filename (attachment.id);
-                string raw_name = (attachment.file_name != null && attachment.file_name.strip () != "")
-                    ? attachment.file_name
-                    : (src.get_basename () ?? "attachment");
-                string safe_name = Utils.ZipArchive.sanitize_filename (raw_name);
-                string entry_name = "attachments/%s/%s".printf (safe_id, safe_name);
-
-                writer.add_file (entry_name, src);
-                archive_paths[attachment.id] = entry_name;
-                bundled_files++;
-            } catch (Error e) {
-                warning ("Failed to bundle attachment '%s' into ZIP backup: %s", attachment.file_name, e.message);
-            }
-        }
-
         try {
-            string json_data = export_to_json (archive_paths);
+            string json_data = build_json (null, writer);
             writer.add_text ("backup.json", json_data);
             writer.write_to_file (dest_path);
+            bundled_files = writer.entry_count - 1;
             return true;
         } catch (Error e) {
-            warning ("Failed to write ZIP backup '%s': %s", dest_path, e.message);
+            debug ("Failed to write ZIP backup '%s': %s", dest_path, e.message);
             return false;
         }
     }

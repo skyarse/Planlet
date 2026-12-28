@@ -35,11 +35,12 @@ public class Layouts.SidebarSourceRow : Gtk.ListBoxRow {
     construct {
         css_classes = { "no-selectable", "no-padding" };
 
-        group = new Layouts.HeaderItem (source.display_name) {
+        group = new Layouts.HeaderItem (source.header_text) {
             reveal = true,
             show_separator = true,
             subheader_title = source.subheader_text
         };
+        group.wrap_header ();
         group.placeholder_message = _("No project available. Create one by clicking on the '+' button");
         group.margin_top = 12;
 
@@ -94,7 +95,7 @@ public class Layouts.SidebarSourceRow : Gtk.ListBoxRow {
         update_projects_sort ();
 
         signal_map[source.updated.connect (() => {
-            group.header_title = source.display_name;
+            group.header_title = source.header_text;
             main_revealer.reveal_child = source.is_visible;
         })] = source;
 

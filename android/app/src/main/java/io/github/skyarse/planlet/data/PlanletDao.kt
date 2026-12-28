@@ -124,12 +124,13 @@ interface PlanletDao {
         expectedUpdatedAtEpochMs: Long,
         icalUrl: String,
         etag: String,
-        rawVtodo: String
+        rawVtodo: String,
+        mergedTask: TaskEntity? = null
     ): Boolean {
         val current = getTask(taskId) ?: return false
         return if (current.updatedAtEpochMs == expectedUpdatedAtEpochMs) {
             upsertTask(
-                current.copy(
+                (mergedTask ?: current).copy(
                     icalUrl = icalUrl,
                     etag = etag,
                     rawVtodo = rawVtodo,
@@ -138,6 +139,8 @@ interface PlanletDao {
             )
             true
         } else {
+            // Keep the old merge baseline for a concurrent edit until it too has been reconciled.
+            if (mergedTask != null) return false
             // A newer local edit occurred while the network request was in flight:
             // preserve the newer local fields and keep pendingSync = true, while recording
             // the latest server metadata so the follow-up sync pushes cleanly.
@@ -208,8 +211,17 @@ interface PlanletDao {
     @Query("UPDATE pending_ops SET retryCount = retryCount + 1, lastError = :error WHERE id = :id")
     suspend fun markPendingOpFailed(id: Long, error: String)
 
-    @Query("UPDATE pending_ops SET targetProjectId = :newProjectId WHERE targetProjectId = :oldProjectId")
-    suspend fun retargetPendingOps(oldProjectId: String, newProjectId: String)
+    @Transaction
+    suspend fun confirmProjectCreation(projectId: String, calendarUrl: String, opId: Long) {
+        getProject(projectId)?.let { upsertProject(it.copy(calendarUrl = calendarUrl)) }
+        deletePendingOp(opId)
+    }
+
+    @Query("UPDATE tasks SET icalUrl = :url, etag = :etag WHERE id = :taskId")
+    suspend fun recordTaskMove(taskId: String, url: String, etag: String)
+
+    @Query("UPDATE projects SET syncToken = '' WHERE accountId = :accountId AND calendarUrl != '' AND instr(:url, calendarUrl) = 1")
+    suspend fun invalidateProjectToken(accountId: String, url: String)
 
     @Transaction
     suspend fun deleteProjectCascade(projectId: String) {

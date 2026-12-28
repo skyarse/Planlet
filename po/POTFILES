@@ -1,5 +1,9 @@
 # List of source files containing translatable strings.
 # Please keep this file sorted alphabetically.
+cli/ArgumentParser.vala
+cli/Main.vala
+cli/TaskCreator.vala
+cli/TaskValidator.vala
 core/Constants.vala
 core/Enum.vala
 core/Layouts/HeaderItem.vala

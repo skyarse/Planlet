@@ -249,11 +249,35 @@ class CalDavClient(
         return RemoteResource(icalUrl = url, etag = resp.etag, vtodoContent = resp.body)
     }
 
+    internal data class TaskUpload(val body: String, val etag: String, val merged: VtodoTaskInput? = null)
+
+    // Null means the caller must keep the local operation queued for conflict resolution.
+    internal fun putTask(url: String, input: VtodoTaskInput, etag: String): TaskUpload? {
+        val body = VtodoCodec.serializeTask(input)
+        try {
+            return TaskUpload(body, putVtodo(url, body, etag))
+        } catch (e: CalDavHttpException) {
+            if (e.statusCode != 412) throw e
+        }
+        val remote = try {
+            getVtodo(url)
+        } catch (e: CalDavHttpException) {
+            if (e.statusCode == 404 || e.statusCode == 410) return null
+            throw e
+        }
+        if (remote.etag.isBlank()) return null
+        val merged = VtodoCodec.mergeTask(input, remote.vtodoContent) ?: return null
+        val mergedBody = VtodoCodec.serializeTask(merged)
+        return TaskUpload(mergedBody, putVtodo(url, mergedBody, remote.etag), merged)
+    }
+
     fun putVtodo(url: String, vtodoBody: String, ifMatchEtag: String? = null): String {
         val extra = mutableMapOf<String, String>()
         val norm = DavXml.normalizeEtag(ifMatchEtag)
         if (norm.isNotEmpty()) {
             extra["If-Match"] = norm
+        } else {
+            extra["If-None-Match"] = "*"
         }
         val resp = send("PUT", url, vtodoBody, ICAL_MEDIA, extraHeaders = extra)
         if (resp.code !in listOf(200, 201, 204)) {
@@ -275,18 +299,36 @@ class CalDavClient(
         }
     }
 
-    fun moveVtodo(sourceUrl: String, destinationUrl: String, fallbackBody: String): String {
+    // A missing validator cannot authorize removal of whatever is now at this URL.
+    internal fun deleteTask(url: String, etag: String): Boolean {
+        val version = DavXml.normalizeEtag(etag)
+        if (version.isBlank() || version == "*") return false
+        return try {
+            deleteResource(url, version)
+            true
+        } catch (e: CalDavHttpException) {
+            when (e.statusCode) {
+                410 -> true
+                412 -> false
+                else -> throw e
+            }
+        }
+    }
+
+    fun moveVtodo(sourceUrl: String, destinationUrl: String, fallbackBody: String, etag: String): String {
+        val version = DavXml.normalizeEtag(etag)
+        if (version.isBlank() || version == "*") throw CalDavHttpException(412, "Missing MOVE source ETag")
         val resp = send(
             "MOVE",
             sourceUrl,
-            extraHeaders = mapOf("Destination" to destinationUrl, "Overwrite" to "T")
+            extraHeaders = mapOf("Destination" to destinationUrl, "Overwrite" to "F", "If-Match" to version)
         )
         if (resp.code in listOf(201, 204)) {
             return resp.etag.ifEmpty { resolveEtagViaHead(destinationUrl) }
         }
         if (resp.code in listOf(405, 501, 502)) {
             val newEtag = putVtodo(destinationUrl, fallbackBody, ifMatchEtag = null)
-            deleteResource(sourceUrl)
+            deleteResource(sourceUrl, version)
             return newEtag
         }
         throw CalDavHttpException(resp.code, "MOVE failed (HTTP ${resp.code})")

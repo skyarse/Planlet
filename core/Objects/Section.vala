@@ -419,6 +419,7 @@ public class Objects.Section : Objects.BaseObject {
     }
 
     private int update_section_count () {
+        if (id == "" && project == null) return 0;
         int pending_tasks = 0;
         var items = id == "" ? Services.Store.instance ().get_items_by_baseobject (project) : Services.Store.instance ().get_items_by_baseobject (this);
         foreach (Objects.Item item in items) {

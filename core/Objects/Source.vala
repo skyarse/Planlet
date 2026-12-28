@@ -41,6 +41,10 @@ public class Objects.Source : Objects.BaseObject {
 
     public string header_text {
         get {
+            if (source_type == SourceType.LOCAL && display_name in
+                new string[] { "On This Computer", "On this computer", "На Этом Компьютере", "На этом компьютере" }) {
+                return _("On This Computer");
+            }
             return display_name;
         }
     }

@@ -92,15 +92,17 @@ object BackupManager {
 
     fun parseBackupForLocalImport(json: String): BackupPayload {
         val root = JSONObject(json)
+        require(root.opt("formatVersion") == FORMAT_VERSION)
         val projectIdMap = LinkedHashMap<String, String>()
         val sectionIdMap = LinkedHashMap<String, String>()
         val taskIdMap = LinkedHashMap<String, String>()
 
         val projects = mutableListOf<ProjectEntity>()
-        val projArr = root.optJSONArray("projects") ?: JSONArray()
+        val projArr = root.getJSONArray("projects")
         for (i in 0 until projArr.length()) {
             val obj = projArr.getJSONObject(i)
             val oldId = obj.optString("id")
+            require(oldId.isNotBlank() && oldId !in projectIdMap && obj.opt("name") is String)
             if (oldId == LocalIds.INBOX_PROJECT_ID) {
                 projectIdMap[oldId] = LocalIds.INBOX_PROJECT_ID
                 continue
@@ -122,11 +124,12 @@ object BackupManager {
         }
 
         val sections = mutableListOf<SectionEntity>()
-        val secArr = root.optJSONArray("sections") ?: JSONArray()
+        val secArr = root.getJSONArray("sections")
         for (i in 0 until secArr.length()) {
             val obj = secArr.getJSONObject(i)
             val oldId = obj.optString("id")
-            val mappedProj = projectIdMap[obj.optString("projectId")] ?: continue
+            require(oldId.isNotBlank() && oldId !in sectionIdMap && obj.opt("name") is String)
+            val mappedProj = requireNotNull(projectIdMap[obj.optString("projectId")])
             val newId = UUID.randomUUID().toString()
             sectionIdMap[oldId] = newId
             sections.add(
@@ -139,22 +142,22 @@ object BackupManager {
             )
         }
 
-        val taskArr = root.optJSONArray("tasks") ?: JSONArray()
+        val taskArr = root.getJSONArray("tasks")
         for (i in 0 until taskArr.length()) {
             val oldId = taskArr.getJSONObject(i).optString("id")
-            if (oldId.isNotEmpty()) {
-                taskIdMap[oldId] = UUID.randomUUID().toString()
-            }
+            require(oldId.isNotBlank() && oldId !in taskIdMap)
+            taskIdMap[oldId] = UUID.randomUUID().toString()
         }
 
         val tasks = mutableListOf<TaskEntity>()
         for (i in 0 until taskArr.length()) {
             val obj = taskArr.getJSONObject(i)
             val oldId = obj.optString("id")
-            val newId = taskIdMap[oldId] ?: UUID.randomUUID().toString()
-            val mappedProj = projectIdMap[obj.optString("projectId")] ?: LocalIds.INBOX_PROJECT_ID
-            val mappedSec = obj.optString("sectionId").takeIf { it.isNotBlank() && it != "null" }?.let { sectionIdMap[it] }
-            val mappedParent = obj.optString("parentId").takeIf { it.isNotBlank() && it != "null" }?.let { taskIdMap[it] }
+            require(obj.opt("title") is String)
+            val newId = taskIdMap.getValue(oldId)
+            val mappedProj = requireNotNull(projectIdMap[obj.optString("projectId")])
+            val mappedSec = obj.optString("sectionId").takeIf { it.isNotBlank() && it != "null" }?.let { requireNotNull(sectionIdMap[it]) }
+            val mappedParent = obj.optString("parentId").takeIf { it.isNotBlank() && it != "null" }?.let { requireNotNull(taskIdMap[it]) }
             val rawDueDateIso = obj.optString("dueDateIso").takeIf { it.isNotBlank() && it != "null" }
             val validDueDateIso = rawDueDateIso?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
             tasks.add(
@@ -179,6 +182,17 @@ object BackupManager {
                     createdAtEpochMs = obj.optLong("createdAtEpochMs", System.currentTimeMillis())
                 )
             )
+        }
+        val parents = tasks.associate { it.id to it.parentId }
+        val checked = mutableSetOf<String>()
+        for (task in tasks) {
+            var id: String? = task.id
+            val path = mutableSetOf<String>()
+            while (id != null && id !in checked) {
+                require(path.add(id))
+                id = parents[id]
+            }
+            checked.addAll(path)
         }
         return BackupPayload(projects = projects, sections = sections, tasks = tasks)
     }

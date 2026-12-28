@@ -60,7 +60,7 @@ namespace PlanifyCLI {
     private static int update_task (UpdateArguments args) {
         // Validate task_id
         if (args.task_id == null || args.task_id.strip () == "") {
-            stderr.printf ("Error: --task-id is required\n");
+            stderr.printf (_("Error: --task-id is required\n"));
             return 1;
         }
 
@@ -70,7 +70,7 @@ namespace PlanifyCLI {
         // Get existing item
         Objects.Item? item = Services.Store.instance ().get_item (args.task_id.strip ());
         if (item == null) {
-            stderr.printf ("Error: Task ID '%s' not found\n", args.task_id);
+            stderr.printf (_("Error: Task ID '%s' not found\n"), args.task_id);
             return 1;
         }
 
@@ -157,7 +157,7 @@ namespace PlanifyCLI {
 
         // Update parent_id if provided
         if (args.parent_id != null) {
-            if (!TaskValidator.validate_parent_id (args.parent_id, out error_message)) {
+            if (!TaskValidator.validate_parent_id (args.parent_id, out error_message, item.id)) {
                 stderr.printf ("%s\n", error_message);
                 return 1;
             }
@@ -179,7 +179,10 @@ namespace PlanifyCLI {
                         label.name = trimmed;
                         label.color = Util.get_default ().get_random_color ();
                         label.source_id = item.project.source_id;
-                        Services.Store.instance ().insert_label (label);
+                        if (!Services.Store.instance ().insert_label (label)) {
+                            stderr.printf (_("Error: Failed to save task\n"));
+                            return 1;
+                        }
                     }
                     new_labels[label.id] = label;
                 }
@@ -201,15 +204,18 @@ namespace PlanifyCLI {
                 }
                 
                 // Use async completion handler
+                bool completed = false;
                 var loop = new MainLoop ();
                 item.complete_item.begin (old_checked, (obj, res) => {
                     var response = item.complete_item.end (res);
-                    if (!response.status) {
-                        stderr.printf ("Error: Failed to update task completion status\n");
+                    completed = response.status;
+                    if (!completed) {
+                        stderr.printf (_("Error: Failed to update task completion status\n"));
                     }
                     loop.quit ();
                 });
                 loop.run ();
+                if (!completed) return 1;
             }
         }
 
@@ -219,10 +225,14 @@ namespace PlanifyCLI {
         }
 
         // Save changes
-        if (project_changed) {
-            Services.Store.instance ().move_item (item, old_project_id, old_section_id, old_parent_id);
-        } else {
-            Services.Store.instance ().update_item (item);
+        var store = Services.Store.instance ();
+        var db = Services.Database.get_default ();
+        bool started = db.begin_transaction ();
+        if (!started || (project_changed && !store.move_item (item, old_project_id, old_section_id, old_parent_id)) ||
+            !store.update_item (item) || !db.commit_transaction ()) {
+            if (started) db.rollback_transaction ();
+            stderr.printf (_("Error: Failed to save task\n"));
+            return 1;
         }
 
         // Notify main app via DBus
@@ -341,7 +351,10 @@ namespace PlanifyCLI {
                         label.name = trimmed;
                         label.color = Util.get_default ().get_random_color ();
                         label.source_id = target_project.source_id;
-                        Services.Store.instance ().insert_label (label);
+                        if (!Services.Store.instance ().insert_label (label)) {
+                            stderr.printf (_("Error: Failed to save task\n"));
+                            return 1;
+                        }
                     }
                     item.labels.add (label);
                 }
@@ -354,7 +367,10 @@ namespace PlanifyCLI {
         }
 
         // Save and notify
-        TaskCreator.save_and_notify (item);
+        if (!TaskCreator.save_and_notify (item)) {
+            stderr.printf (_("Error: Failed to save task\n"));
+            return 1;
+        }
 
         // Output result
         OutputFormatter.print_task_result (item, target_project);
@@ -365,7 +381,11 @@ namespace PlanifyCLI {
     private static int backup (BackupArguments args) {
         Services.Database.get_default ().init_database ();
 
-        string json = Services.BackupExporter.get_default ().export_to_json ();
+        string? json = Services.BackupExporter.get_default ().export_to_json ();
+        if (json == null) {
+            stderr.printf ("%s\n", _("Failed to create backup."));
+            return 1;
+        }
 
         if (args.output != null && args.output.strip () != "") {
             var file = File.new_for_path (args.output);
@@ -374,9 +394,9 @@ namespace PlanifyCLI {
                 size_t bytes_written;
                 stream.write_all (json.data, out bytes_written, null);
                 stream.close (null);
-                stderr.printf ("Backup saved to %s\n", args.output);
+                stderr.printf (_("Backup saved to %s\n"), args.output);
             } catch (Error e) {
-                stderr.printf ("Error writing backup: %s\n", e.message);
+                stderr.printf (_("Error writing backup: %s\n"), e.message);
                 return 1;
             }
         } else {
@@ -416,7 +436,7 @@ namespace PlanifyCLI {
             case CommandType.BACKUP:
                 return backup (parsed.backup_args);
             default:
-                stderr.printf ("Error: Unknown command\n");
+                stderr.printf (_("Error: Unknown command\n"));
                 return 1;
         }
     }

@@ -109,6 +109,11 @@ void test_subtasks_move_and_cascade_delete () {
     child.content = "Child task";
     store.insert_item (child);
 
+    string? validation_error;
+    assert_false (PlanifyCLI.TaskValidator.validate_parent_id (parent.id, out validation_error, parent.id));
+    assert_false (PlanifyCLI.TaskValidator.validate_parent_id (child.id, out validation_error, parent.id));
+    assert_true (PlanifyCLI.TaskValidator.validate_parent_id (parent.id, out validation_error, child.id));
+
     var rem = new Objects.Reminder ();
     rem.id = "rem-child";
     rem.item_id = child.id;
@@ -268,7 +273,8 @@ void test_backup_export_and_zip_roundtrip () {
     store.insert_attachment (att);
 
     // 1. JSON export round-trip check
-    string json_text = Services.BackupExporter.get_default ().export_to_json ();
+    string? json_text = Services.BackupExporter.get_default ().export_to_json ();
+    assert_nonnull (json_text);
     var parser = new Json.Parser ();
     try {
         parser.load_from_data (json_text);
@@ -313,6 +319,29 @@ void test_backup_export_and_zip_roundtrip () {
     assert_true (Services.BackupExporter.get_default ().export_to_zip (zip_path, out bundled));
     assert_cmpint (bundled, CompareOperator.EQ, 1);
     assert_true (Utils.ZipArchive.is_zip_file (zip_path));
+    var backup = new Objects.Backup.from_file (File.new_for_path (zip_path));
+    assert_true (backup.valid ());
+    assert_true (backup.items.size > 0);
+    backup.items[0].parent_id = backup.items[0].id;
+    assert_false (backup.valid ());
+
+    var invalid = File.new_for_path (Path.build_filename (test_tmp_root, "incomplete.json"));
+    try {
+        FileUtils.set_contents (invalid.get_path (), "{\"version\":\"2.0\"}");
+    } catch (Error e) {
+        error ("%s", e.message);
+    }
+    assert_false (new Objects.Backup.from_file (invalid).valid ());
+    assert_false (new Objects.Backup.metadata_from_file (invalid).load_full ());
+
+    var db = Services.Database.get_default ();
+    assert_false (db.clear_for_restore ());
+    assert_true (db.begin_transaction ());
+    assert_true (db.clear_for_restore ());
+    assert_null (db.get_item_by_id (item.id));
+    db.rollback_transaction ();
+    assert_nonnull (db.get_item_by_id (item.id));
+    assert_cmpint (db.get_reminders_by_item_id (item.id).size, CompareOperator.EQ, 2);
 
     try {
         var reader = new Utils.ZipArchive.Reader.from_file (zip_path);
@@ -342,6 +371,44 @@ void test_backup_export_and_zip_roundtrip () {
     } catch (Error e) {
         assert_not_reached ();
     }
+    // A vanished attachment must leave the previous complete archive untouched.
+    var exporter = Services.BackupExporter.get_default ();
+    assert_cmpint (FileUtils.unlink (sample_path), CompareOperator.EQ, 0);
+    assert_false (exporter.export_to_zip (zip_path, out bundled));
+    assert_cmpint (bundled, CompareOperator.EQ, 0);
+    assert_nonnull (exporter.export_to_json ());
+    try {
+        var preserved = new Utils.ZipArchive.Reader.from_file (zip_path);
+        assert_true (preserved.has_entry ("attachments/att-backup-1/отчёт_июль.txt"));
+    } catch (Error e) {
+        error ("%s", e.message);
+    }
+    store.delete_attachment (att);
+}
+
+void test_backup_rejects_failed_queries () {
+    // The test runner redirects XDG_DATA_HOME to an isolated temporary database.
+    string db_path = Path.build_filename (test_tmp_root, "data", "io.github.skyarse.Planlet", "database.db");
+    Sqlite.Database fixture;
+    assert_cmpint (Sqlite.Database.open (db_path, out fixture), CompareOperator.EQ, Sqlite.OK);
+    var exporter = Services.BackupExporter.get_default ();
+    string dest = Path.build_filename (test_tmp_root, "failed.zip");
+    int count;
+
+    // First a prepare error, then a step error after one successfully read row.
+    assert_cmpint (fixture.exec ("ALTER TABLE Attachments RENAME TO SavedAttachments"), CompareOperator.EQ, Sqlite.OK);
+    assert_null (exporter.export_to_json ());
+    assert_cmpint (fixture.exec ("""
+        CREATE VIEW Attachments AS
+            SELECT 'file', 'task', 'text/plain', 'sample', '1', 'sample'
+            UNION ALL SELECT abs(-9223372036854775808), '', '', '', '', '';
+    """), CompareOperator.EQ, Sqlite.OK);
+    assert_null (exporter.export_to_json ());
+    assert_false (exporter.export_to_zip (dest, out count));
+    assert_false (FileUtils.test (dest, FileTest.EXISTS));
+    assert_cmpint (fixture.exec ("DROP VIEW Attachments; ALTER TABLE SavedAttachments RENAME TO Attachments"),
+                   CompareOperator.EQ, Sqlite.OK);
+    assert_nonnull (exporter.export_to_json ());
 }
 
 void test_dated_pages_project_fallback () {
@@ -803,6 +870,7 @@ int main (string[] args) {
     Test.add_func ("/core/db/subtasks_move_and_cascade", test_subtasks_move_and_cascade_delete);
     Test.add_func ("/core/db/search_trash_and_inbox_fallback", test_search_trash_and_inbox_fallback);
     Test.add_func ("/core/db/backup_export_and_zip_roundtrip", test_backup_export_and_zip_roundtrip);
+    Test.add_func ("/core/db/backup_rejects_failed_queries", test_backup_rejects_failed_queries);
     Test.add_func ("/core/db/dated_pages_project_fallback", test_dated_pages_project_fallback);
     Test.add_func ("/core/db/subtask_uncheck_preserves_siblings", test_subtask_uncheck_preserves_siblings);
     Test.add_func ("/core/db/zip_archive_rejects_overflow_offsets", test_zip_archive_rejects_overflow_offsets);

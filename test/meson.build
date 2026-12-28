@@ -46,6 +46,8 @@ test('core', test_core, timeout: 30, suite: ['core'])
 test_database_store = executable(
     'test-database-store',
     'core/test-database-store.vala',
+    join_paths(meson.project_source_root(), 'src', 'Objects', 'Backup.vala'),
+    join_paths(meson.project_source_root(), 'cli', 'TaskValidator.vala'),
     dependencies: [ core_dep, glib_dep ],
     install: false
 )
@@ -69,6 +71,16 @@ test_caldav_sync = executable(
 )
 
 python3_prog = find_program('python3')
+if find_program('msgcmp', required: false).found() and find_program('xgettext', required: false).found()
+    test(
+        'translations',
+        python3_prog,
+        args: ['scripts/update_translations.py', '--check'],
+        workdir: meson.project_source_root(),
+        suite: ['data']
+    )
+endif
+
 test(
     'caldav-sync',
     python3_prog,

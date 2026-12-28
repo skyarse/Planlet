@@ -87,10 +87,10 @@ namespace PlanifyCLI {
 
             // Check for command
             if (args.length < 2) {
-                stderr.printf ("Error: No command specified\n");
-                stderr.printf ("Usage: %s <command> [OPTIONS]\n", args[0]);
-                stderr.printf ("Commands: add, list, update, list-projects\n");
-                stderr.printf ("Run '%s --help' for more information\n", args[0]);
+                stderr.printf (_("Error: No command specified\n"));
+                stderr.printf (_("Usage: %s <command> [OPTIONS]\n"), args[0]);
+                stderr.printf (_("Commands: add, list, update, list-projects, backup\n"));
+                stderr.printf (_("Run '%s --help' for more information\n"), args[0]);
                 exit_code = 1;
                 return null;
             }
@@ -113,53 +113,77 @@ namespace PlanifyCLI {
                     case "list":
                         parsed.command_type = CommandType.LIST;
                         parsed.list_args = parse_list_command (command_args);
-                        return parsed;
+                        return parsed.list_args == null ? null : parsed;
 
                     case "add":
                         parsed.command_type = CommandType.ADD;
                         parsed.task_args = parse_add_command (command_args);
-                        return parsed;
+                        return parsed.task_args == null ? null : parsed;
 
                     case "update":
                         parsed.command_type = CommandType.UPDATE;
                         parsed.update_args = parse_update_command (command_args);
-                        return parsed;
+                        return parsed.update_args == null ? null : parsed;
 
                     case "backup":
                         parsed.command_type = CommandType.BACKUP;
                         parsed.backup_args = parse_backup_command (command_args);
-                        return parsed;
+                        return parsed.backup_args == null ? null : parsed;
 
                     default:
-                        stderr.printf ("Error: Unknown command '%s'\n", command);
-                        stderr.printf ("Available commands: add, list, update, list-projects, backup\n");
+                        stderr.printf (_("Error: Unknown command '%s'\n"), command);
+                        stderr.printf (_("Available commands: add, list, update, list-projects, backup\n"));
                         exit_code = 1;
                         return null;
                 }
             } catch (OptionError e) {
-                stderr.printf ("Error: %s\n", e.message);
+                stderr.printf (_("Error: %s\n"), e.message);
                 exit_code = 1;
                 return null;
             }
         }
 
-        private static ListArguments parse_list_command (string[] args) throws OptionError {
+        private static bool parse_options (string[] args, OptionEntry[] options, string summary) throws OptionError {
+            // AppImage installations may lack GLib's own translated help headings.
+            bool help = false;
+            var help_options = new OptionEntry[3];
+            help_options[0] = { "help", 'h', 0, OptionArg.NONE, ref help, _("Show help options"), null };
+            help_options[1] = { "help-all", 0, OptionFlags.HIDDEN, OptionArg.NONE, ref help, null, null };
+            help_options[2] = { null };
+
+            var context = new OptionContext (summary);
+            context.set_help_enabled (false);
+            context.add_main_entries (options, null);
+            context.add_main_entries (help_options, null);
+            unowned string[] tmp = args;
+            context.parse (ref tmp);
+            if (!help) return true;
+
+            stdout.printf (_("Usage: %s [OPTIONS] %s\n\n"), args[0], summary);
+            stdout.printf (_("Options:\n"));
+            stdout.printf ("  %-28s %s\n", "-h, --help", help_options[0].description);
+            foreach (var option in options) {
+                if (option.long_name == null) break;
+                string prefix = option.short_name == 0 ? "    " : "-%c, ".printf (option.short_name);
+                string name = prefix + "--" + option.long_name;
+                if (option.arg_description != null) name += "=" + option.arg_description;
+                stdout.printf ("  %-28s %s\n", name, option.description);
+            }
+            return false;
+        }
+
+        private static ListArguments? parse_list_command (string[] args) throws OptionError {
             string? project_name = null;
             string? project_id = null;
 
             var options = new OptionEntry[3];
             options[0] = { "project", 'p', 0, OptionArg.STRING, ref project_name,
-                          "Project name (defaults to inbox)", "PROJECT" };
+                          _("Project name (defaults to inbox)"), "PROJECT" };
             options[1] = { "project-id", 'i', 0, OptionArg.STRING, ref project_id,
-                          "Project ID (preferred over name)", "ID" };
+                          _("Project ID (preferred over name)"), "ID" };
             options[2] = { null };
 
-            var context = new OptionContext ("- List tasks from a project");
-            context.add_main_entries (options, null);
-            context.set_help_enabled (true);
-
-            unowned string[] tmp = args;
-            context.parse (ref tmp);
+            if (!parse_options (args, options, _("- List tasks from a project"))) return null;
 
             var list_args = new ListArguments ();
             list_args.project_name = project_name;
@@ -168,7 +192,7 @@ namespace PlanifyCLI {
             return list_args;
         }
 
-        private static TaskArguments parse_add_command (string[] args) throws OptionError {
+        private static TaskArguments? parse_add_command (string[] args) throws OptionError {
             string? content = null;
             string? description = null;
             string? project_name = null;
@@ -183,35 +207,30 @@ namespace PlanifyCLI {
 
             var options = new OptionEntry[12];
             options[0] = { "content", 'c', 0, OptionArg.STRING, ref content,
-                          "Task content (required)", "CONTENT" };
+                          _("Task content (required)"), "CONTENT" };
             options[1] = { "description", 'd', 0, OptionArg.STRING, ref description,
-                          "Task description", "DESC" };
+                          _("Task description"), "DESC" };
             options[2] = { "project", 'p', 0, OptionArg.STRING, ref project_name,
-                          "Project name (defaults to inbox)", "PROJECT" };
+                          _("Project name (defaults to inbox)"), "PROJECT" };
             options[3] = { "project-id", 'i', 0, OptionArg.STRING, ref project_id,
-                          "Project ID (preferred over name)", "ID" };
+                          _("Project ID (preferred over name)"), "ID" };
             options[4] = { "section", 's', 0, OptionArg.STRING, ref section_name,
-                          "Section name", "SECTION" };
+                          _("Section name"), "SECTION" };
             options[5] = { "section-id", 'S', 0, OptionArg.STRING, ref section_id,
-                          "Section ID (preferred over name)", "ID" };
+                          _("Section ID (preferred over name)"), "ID" };
             options[6] = { "parent-id", 'a', 0, OptionArg.STRING, ref parent_id,
-                          "Parent task ID (creates a subtask)", "ID" };
+                          _("Parent task ID (creates a subtask)"), "ID" };
             options[7] = { "priority", 'P', 0, OptionArg.INT, ref priority,
-                          "Priority: 1=high, 2=medium, 3=low, 4=none (default: 4)", "1-4" };
+                          _("Priority: 1=high, 2=medium, 3=low, 4=none (default: 4)"), "1-4" };
             options[8] = { "due", 'D', 0, OptionArg.STRING, ref due_date,
-                          "Due date in YYYY-MM-DD format", "DATE" };
+                          _("Due date in YYYY-MM-DD format"), "DATE" };
             options[9] = { "labels", 'l', 0, OptionArg.STRING, ref labels,
-                          "Comma-separated list of label names", "LABELS" };
+                          _("Comma-separated list of label names"), "LABELS" };
             options[10] = { "pin", 0, 0, OptionArg.STRING, ref pin_str,
-                           "Pin or unpin the task", "true|false" };
+                           _("Pin or unpin the task"), "true|false" };
             options[11] = { null };
 
-            var context = new OptionContext ("- Add a new task to Planlet");
-            context.add_main_entries (options, null);
-            context.set_help_enabled (true);
-
-            unowned string[] tmp = args;
-            context.parse (ref tmp);
+            if (!parse_options (args, options, _("- Add a new task to Planlet"))) return null;
 
             var task_args = new TaskArguments ();
             task_args.content = content;
@@ -229,7 +248,7 @@ namespace PlanifyCLI {
             return task_args;
         }
 
-        private static UpdateArguments parse_update_command (string[] args) throws OptionError {
+        private static UpdateArguments? parse_update_command (string[] args) throws OptionError {
             string? task_id = null;
             string? content = null;
             string? description = null;
@@ -246,39 +265,34 @@ namespace PlanifyCLI {
 
             var options = new OptionEntry[14];
             options[0] = { "task-id", 't', 0, OptionArg.STRING, ref task_id,
-                          "Task ID to update (required)", "ID" };
+                          _("Task ID to update (required)"), "ID" };
             options[1] = { "content", 'c', 0, OptionArg.STRING, ref content,
-                          "New task content", "CONTENT" };
+                          _("New task content"), "CONTENT" };
             options[2] = { "description", 'd', 0, OptionArg.STRING, ref description,
-                          "New task description", "DESC" };
+                          _("New task description"), "DESC" };
             options[3] = { "project", 'p', 0, OptionArg.STRING, ref project_name,
-                          "Move to project by name", "PROJECT" };
+                          _("Move to project by name"), "PROJECT" };
             options[4] = { "project-id", 'i', 0, OptionArg.STRING, ref project_id,
-                          "Move to project by ID (preferred over name)", "ID" };
+                          _("Move to project by ID (preferred over name)"), "ID" };
             options[5] = { "section", 's', 0, OptionArg.STRING, ref section_name,
-                          "Section name", "SECTION" };
+                          _("Section name"), "SECTION" };
             options[6] = { "section-id", 'S', 0, OptionArg.STRING, ref section_id,
-                          "Section ID (preferred over name)", "ID" };
+                          _("Section ID (preferred over name)"), "ID" };
             options[7] = { "parent-id", 'a', 0, OptionArg.STRING, ref parent_id,
-                          "New parent task ID", "ID" };
+                          _("New parent task ID"), "ID" };
             options[8] = { "priority", 'P', 0, OptionArg.INT, ref priority,
-                          "Priority: 1=high, 2=medium, 3=low, 4=none", "1-4" };
+                          _("Priority: 1=high, 2=medium, 3=low, 4=none"), "1-4" };
             options[9] = { "due", 'D', 0, OptionArg.STRING, ref due_date,
-                          "Due date in YYYY-MM-DD format", "DATE" };
+                          _("Due date in YYYY-MM-DD format"), "DATE" };
             options[10] = { "labels", 'l', 0, OptionArg.STRING, ref labels,
-                           "Comma-separated list of label names", "LABELS" };
+                           _("Comma-separated list of label names"), "LABELS" };
             options[11] = { "complete", 0, 0, OptionArg.STRING, ref complete_str,
-                           "Mark task as complete or incomplete", "true|false" };
+                           _("Mark task as complete or incomplete"), "true|false" };
             options[12] = { "pin", 0, 0, OptionArg.STRING, ref pin_str,
-                           "Pin or unpin the task", "true|false" };
+                           _("Pin or unpin the task"), "true|false" };
             options[13] = { null };
 
-            var context = new OptionContext ("- Update an existing task. Only provided fields will be changed.");
-            context.add_main_entries (options, null);
-            context.set_help_enabled (true);
-
-            unowned string[] tmp = args;
-            context.parse (ref tmp);
+            if (!parse_options (args, options, _("- Update an existing task. Only provided fields will be changed."))) return null;
 
             var update_args = new UpdateArguments ();
             update_args.task_id = task_id;
@@ -309,24 +323,19 @@ namespace PlanifyCLI {
             } else if (lower_value == "false") {
                 return 0;
             } else {
-                throw new OptionError.BAD_VALUE ("Boolean option requires 'true' or 'false'");
+                throw new OptionError.BAD_VALUE (_("Boolean option requires 'true' or 'false'"));
             }
         }
 
-        private static BackupArguments parse_backup_command (string[] args) throws OptionError {
+        private static BackupArguments? parse_backup_command (string[] args) throws OptionError {
             string? output = null;
 
             var options = new OptionEntry[2];
             options[0] = { "output", 'o', 0, OptionArg.STRING, ref output,
-                          "Output file path (default: stdout)", "FILE" };
+                          _("Output file path (default: stdout)"), "FILE" };
             options[1] = { null };
 
-            var context = new OptionContext ("- Export a JSON backup of all tasks and projects");
-            context.add_main_entries (options, null);
-            context.set_help_enabled (true);
-
-            unowned string[] tmp = args;
-            context.parse (ref tmp);
+            if (!parse_options (args, options, _("- Export a JSON backup of all tasks and projects"))) return null;
 
             var backup_args = new BackupArguments ();
             backup_args.output = output;
@@ -334,15 +343,15 @@ namespace PlanifyCLI {
         }
 
         private static void print_general_help (string program_name) {
-            stdout.printf ("Usage: %s <command> [OPTIONS]\n\n", program_name);
-            stdout.printf ("Commands:\n");
-            stdout.printf ("  add              Add a new task\n");
-            stdout.printf ("  list             List tasks from a project\n");
-            stdout.printf ("  update           Update an existing task\n");
-            stdout.printf ("  list-projects    List all projects\n");
-            stdout.printf ("  backup           Export a JSON backup\n\n");
-            stdout.printf ("Run '%s <command> --help' for command-specific options\n\n", program_name);
-            stdout.printf ("Examples:\n");
+            stdout.printf (_("Usage: %s <command> [OPTIONS]\n\n"), program_name);
+            stdout.printf (_("Commands:\n"));
+            stdout.printf (_("  add              Add a new task\n"));
+            stdout.printf (_("  list             List tasks from a project\n"));
+            stdout.printf (_("  update           Update an existing task\n"));
+            stdout.printf (_("  list-projects    List all projects\n"));
+            stdout.printf (_("  backup           Export a JSON backup\n\n"));
+            stdout.printf (_("Run '%s <command> --help' for command-specific options\n\n"), program_name);
+            stdout.printf (_("Examples:\n"));
             stdout.printf ("  %s add --help\n", program_name);
             stdout.printf ("  %s list --help\n", program_name);
             stdout.printf ("  %s update --help\n", program_name);

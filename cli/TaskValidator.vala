@@ -23,7 +23,7 @@ namespace PlanifyCLI {
             error_message = null;
             
             if (content == null || content.strip () == "") {
-                error_message = "Error: --content is required";
+                error_message = _("Error: --content is required");
                 return false;
             }
             
@@ -34,7 +34,7 @@ namespace PlanifyCLI {
             error_message = null;
             
             if (priority < 1 || priority > 4) {
-                error_message = "Error: --priority must be between 1 and 4";
+                error_message = _("Error: --priority must be between 1 and 4");
                 return false;
             }
             
@@ -59,26 +59,34 @@ namespace PlanifyCLI {
             }
         
             if (datetime == null) {
-                error_message = "Error: Invalid date/time format. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS";
+                error_message = _("Error: Invalid date/time format. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS");
                 return false;
             }
             return true;
         }
 
-        public static bool validate_parent_id (string? parent_id, out string? error_message) {
+        public static bool validate_parent_id (string? parent_id, out string? error_message, string task_id = "") {
             error_message = null;
 
             if (parent_id == null || parent_id.strip () == "") {
                 return true; // No parent_id provided is valid
             }
 
-            // Check if parent task exists
-            Objects.Item? parent_item = Services.Store.instance ().get_item (parent_id.strip ());
-            if (parent_item == null) {
-                error_message = "Error: Parent task ID '%s' not found".printf (parent_id);
-                return false;
+            var visited = new Gee.HashSet<string> ();
+            visited.add (task_id);
+            string current = parent_id.strip ();
+            while (current != "") {
+                if (!visited.add (current)) {
+                    error_message = _("Error: A task cannot be its own ancestor");
+                    return false;
+                }
+                var parent = Services.Store.instance ().get_item (current);
+                if (parent == null) {
+                    error_message = _("Error: Parent task ID '%s' not found").printf (current);
+                    return false;
+                }
+                current = parent.parent_id;
             }
-
             return true;
         }
     }

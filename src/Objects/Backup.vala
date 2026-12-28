@@ -89,6 +89,95 @@ public class Objects.Backup : Object {
         return root.get_object ();
     }
 
+    private static bool has_fields (Json.Object row, string keys, Type expected) {
+        foreach (var key in keys.split (" ")) {
+            if (key == "") continue;
+            unowned Json.Node? field = row.get_member (key);
+            if (field == null || field.get_value_type () != expected) return false;
+        }
+        return true;
+    }
+
+    private static bool check_rows (Json.Object root, string key, string strings,
+                                    string integers = "", string flags = "", bool optional = false) {
+        unowned Json.Node? node = root.get_member (key);
+        if (node == null) return optional;
+        if (node.get_node_type () != Json.NodeType.ARRAY) return false;
+        var ids = new Gee.HashSet<string> ();
+        foreach (unowned Json.Node entry in node.get_array ().get_elements ()) {
+            if (entry.get_node_type () != Json.NodeType.OBJECT) return false;
+            unowned Json.Object row = entry.get_object ();
+            if (!has_fields (row, strings, typeof (string)) ||
+                !has_fields (row, integers, typeof (int64)) ||
+                !has_fields (row, flags, typeof (bool))) return false;
+            string id = row.get_string_member ("id");
+            if (id.strip () == "" || !ids.add (id)) return false;
+            if (key == "items" && row.has_member ("labels")) {
+                if (row.get_member ("labels").get_node_type () != Json.NodeType.ARRAY) return false;
+                foreach (unowned Json.Node label in row.get_array_member ("labels").get_elements ()) {
+                    if (label.get_value_type () != typeof (string)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static bool check_format (Json.Object root) {
+        if (!has_fields (root, "version", typeof (string))) return false;
+        string v = root.get_string_member ("version");
+        if (v != "1.0" && v != Constants.BACKUP_VERSION) return false;
+        if (root.has_member ("settings")) {
+            if (root.get_member ("settings").get_node_type () != Json.NodeType.OBJECT) return false;
+            var settings = root.get_object_member ("settings");
+            foreach (var key in new string[] { "local-inbox-project-id", "dated-pages-project-id" }) {
+                if (settings.has_member (key) && !settings.get_null_member (key) &&
+                    !has_fields (settings, key, typeof (string))) return false;
+            }
+        }
+        return check_rows (root, "projects",
+            "id name color backend_type view_style parent_id icon_style emoji description due_date",
+            "child_order sort_order", "inbox_project team_inbox is_deleted is_archived is_favorite shared collapsed show_completed") &&
+            check_rows (root, "sections", "id name archived_at added_at project_id", "section_order", "is_deleted is_archived") &&
+            check_rows (root, "items", "id content description added_at completed_at updated_at section_id project_id parent_id due",
+                        "priority child_order day_order", "checked is_deleted collapsed pinned") &&
+            check_rows (root, "labels", "id name color backend_type", "", "is_deleted is_favorite") &&
+            check_rows (root, "sources", "id source_type display_name added_at updated_at", "child_order", "is_visible", v == "1.0") &&
+            check_rows (root, "reminders", "id item_id", "", "", true) &&
+            check_rows (root, "attachments", "id item_id", "", "", true);
+    }
+
+    private static bool valid_tree (Gee.HashMap<string, string> parents) {
+        var checked = new Gee.HashSet<string> ();
+        foreach (var id in parents.keys) {
+            var path = new Gee.HashSet<string> ();
+            string current = id;
+            while (current != "" && !checked.contains (current)) {
+                if (!parents.has_key (current) || !path.add (current)) return false;
+                current = parents[current];
+            }
+            checked.add_all (path);
+        }
+        return true;
+    }
+
+    private bool valid_links () {
+        var parents = new Gee.HashMap<string, string> ();
+        var section_projects = new Gee.HashMap<string, string> ();
+        foreach (var project in projects) parents[project.id] = project.parent_id;
+        if (!valid_tree (parents)) return false;
+        foreach (var section in sections) {
+            if (!parents.has_key (section.project_id)) return false;
+            section_projects[section.id] = section.project_id;
+        }
+        var task_parents = new Gee.HashMap<string, string> ();
+        foreach (var item in items) {
+            if (!parents.has_key (item.project_id) ||
+                (item.section_id != "" && section_projects[item.section_id] != item.project_id)) return false;
+            task_parents[item.id] = item.parent_id;
+        }
+        return valid_tree (task_parents);
+    }
+
     private void load_from_file_internal (File file, bool load_collections) {
         try {
             string? file_path = file.get_path ();
@@ -104,10 +193,10 @@ public class Objects.Backup : Object {
                 return;
             }
 
-            if (node.has_member ("version") && !node.get_null_member ("version")) {
+            if (has_fields (node, "version", typeof (string))) {
                 version = node.get_string_member ("version");
             }
-            if (node.has_member ("date") && !node.get_null_member ("date")) {
+            if (has_fields (node, "date", typeof (string))) {
                 date = node.get_string_member ("date");
             }
 
@@ -134,10 +223,10 @@ public class Objects.Backup : Object {
                 error = "Invalid backup JSON root";
                 return false;
             }
-            if (node.has_member ("version") && !node.get_null_member ("version")) {
+            if (has_fields (node, "version", typeof (string))) {
                 version = node.get_string_member ("version");
             }
-            if (node.has_member ("date") && !node.get_null_member ("date")) {
+            if (has_fields (node, "date", typeof (string))) {
                 date = node.get_string_member ("date");
             }
             parse_collections (node);
@@ -173,6 +262,13 @@ public class Objects.Backup : Object {
 
     private void parse_collections (Json.Object node) {
         unload ();
+        error = "";
+        local_inbox_project_id = "";
+        dated_pages_project_id = "";
+        if (!check_format (node)) {
+            error = "Unsupported or incomplete backup";
+            return;
+        }
 
         // Settings
         if (node.has_member ("settings") && !node.get_null_member ("settings")) {
@@ -231,7 +327,9 @@ public class Objects.Backup : Object {
                 }
 
                 if (version == "1.0") {
-                    if (_project.source_id != SourceType.CALDAV.to_string ()) {
+                    if (_project.source_id == SourceType.CALDAV.to_string ()) {
+                        skipped_project_ids.add (_project.id);
+                    } else {
                         projects.add (_project);
                         if (_project.id != "") {
                             project_sources[_project.id] = _project.source_id;
@@ -318,6 +416,6 @@ public class Objects.Backup : Object {
         if (error != "") {
             return false;
         }
-        return version != "";
+        return (version == "1.0" || version == Constants.BACKUP_VERSION) && (!_loaded || valid_links ());
     }
 }

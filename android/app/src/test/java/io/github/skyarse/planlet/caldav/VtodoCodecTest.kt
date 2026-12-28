@@ -1,5 +1,9 @@
 package io.github.skyarse.planlet.caldav
 
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,6 +14,87 @@ import java.time.Instant
 import java.time.ZoneId
 
 class VtodoCodecTest {
+
+    private val baseTask = VtodoTaskInput(
+        uid = "shared", title = "Original", description = "Notes", dueDateIso = "2027-02-01",
+        dueEpochMs = null, dueHasTime = false, priority = VtodoCodec.PRIORITY_4, checked = false,
+        completedAtEpochMs = null, pinned = false, labels = emptyList(), parentOrSectionId = null,
+        rrule = "", sortOrder = 0, createdAtEpochMs = 0, reminderMinutesBefore = null, existingRawVtodo = ""
+    )
+
+    @Test
+    fun editingFirstReminderPreservesOtherAlarmsAndParameters() {
+        val alarms = """
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            TRIGGER;RELATED=END:-PT15M
+            DESCRIPTION:First
+            END:VALARM
+            BEGIN:VALARM
+            ACTION:AUDIO
+            TRIGGER:-PT30M
+            END:VALARM
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            TRIGGER;VALUE=DATE-TIME:20270101T120000Z
+            END:VALARM
+        """.trimIndent()
+        val raw = VtodoCodec.serializeTask(baseTask).replace("END:VTODO", "$alarms\nEND:VTODO")
+        val edited = baseTask.copy(existingRawVtodo = raw, title = "Renamed", reminderMinutesBefore = 15)
+        assertTrue(VtodoCodec.serializeTask(edited).replace("\r", "").contains(alarms))
+        val changed = VtodoCodec.serializeTask(edited.copy(reminderMinutesBefore = 5))
+        assertTrue(changed.contains("TRIGGER;RELATED=END:-PT5M"))
+        val disabled = VtodoCodec.serializeTask(edited.copy(reminderMinutesBefore = null))
+        assertFalse(disabled.contains("DESCRIPTION:First"))
+        for (result in listOf(changed, disabled)) {
+            assertTrue(result.contains("TRIGGER:-PT30M"))
+            assertTrue(result.contains("TRIGGER;VALUE=DATE-TIME:20270101T120000Z"))
+        }
+    }
+
+    @Test
+    fun stalePutFetchesAndMergesBeforeRetryingWithFreshEtag() {
+        val local = baseTask.copy(title = "Local", existingRawVtodo = VtodoCodec.serializeTask(baseTask))
+        val remote = VtodoCodec.serializeTask(baseTask.copy(description = "Remote"))
+        val calls = mutableListOf<String>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            calls.add(request.method)
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Mock")
+            when (calls.size) {
+                1 -> {
+                    assertEquals("\"old\"", request.header("If-Match"))
+                    response.code(412).body("".toResponseBody())
+                }
+                2 -> response.code(200).header("ETag", "\"fresh\"").body(remote.toResponseBody())
+                else -> {
+                    assertEquals("\"fresh\"", request.header("If-Match"))
+                    response.code(204).header("ETag", "\"saved\"").body("".toResponseBody())
+                }
+            }.build()
+        }.build()
+        val url = "https://dav.example/tasks/shared.ics"
+        val result = CalDavClient(url, "", "", http).putTask(url, local, "\"old\"")!!
+        assertEquals(listOf("PUT", "GET", "PUT"), calls)
+        assertEquals("\"saved\"", result.etag)
+        val saved = VtodoCodec.parseFirst(result.body)!!
+        assertEquals("Local", saved.title)
+        assertEquals("Remote", saved.description)
+    }
+
+    @Test
+    fun conflictRetryCombinesIndependentChangesAndRefusesOverwrites() {
+        val local = baseTask.copy(title = "Local", existingRawVtodo = VtodoCodec.serializeTask(baseTask))
+        val remote = VtodoCodec.serializeTask(baseTask.copy(description = "Remote"))
+        val merged = VtodoCodec.mergeTask(local, remote)!!
+        assertEquals("Local", merged.title)
+        assertEquals("Remote", merged.description)
+        assertEquals(remote, merged.existingRawVtodo)
+        assertNull(VtodoCodec.mergeTask(local, VtodoCodec.serializeTask(baseTask.copy(title = "Other"))))
+        assertNull(VtodoCodec.mergeTask(local, remote.replace("UID:shared", "UID:other")))
+        assertNull(VtodoCodec.mergeTask(local.copy(existingRawVtodo = ""), remote))
+    }
+
 
     @Test
     fun parsesUtcDueInLocalTimezoneAndPreservesTime() {

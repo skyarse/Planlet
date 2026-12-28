@@ -237,4 +237,10 @@
     <string name="settings_delete_all_confirm_body">Все локальные задачи, проекты и кэш CalDAV будут удалены с устройства. Задачи, синхронизированные на вашем сервере CalDAV, останутся в сохранности.</string>
     <string name="settings_data_cleared_toast">Данные приложения очищены</string>
     <string name="action_toggle_subtasks">Показать или скрыть подзадачи</string>
+    <string name="task_reminder_minutes_before">За %1$d мин</string>
+    <string name="backup_invalid">Выберите корректную копию Planlet для Android. У версии для компьютера другой формат.</string>
+    <string name="caldav_project_pending">Сервер отклонил создание проекта. Проект и его содержимое сохранены на устройстве до повторной синхронизации.</string>
+    <string name="caldav_move_pending">Не удалось переместить задачу на сервере. Изменения остались в очереди синхронизации.</string>
+    <string name="caldav_delete_conflict">Удаление задачи отменено. Версия на сервере изменилась или её не удалось проверить. Перед удалением повторите синхронизацию.</string>
+    <string name="caldav_conflict">Конфликт изменений. Ваши правки остались в очереди. Сверьте обе версии перед повторной синхронизацией.</string>
 </resources>
