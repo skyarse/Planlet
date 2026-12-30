@@ -39,6 +39,8 @@ public class Objects.Backup : Object {
     public string path { get; set; default = ""; }
     public string error { get; set; default = ""; }
 
+    public Gee.ArrayList<Objects.Item> recovery_items = new Gee.ArrayList<Objects.Item> ();
+
     private bool _loaded = false;
 
     GLib.DateTime _datetime;
@@ -257,6 +259,7 @@ public class Objects.Backup : Object {
         reminders.clear ();
         attachments.clear ();
         bundled_attachments_count = 0;
+        recovery_items.clear ();
         _loaded = false;
     }
 
@@ -317,6 +320,8 @@ public class Objects.Backup : Object {
             unowned Json.Array _projects = node.get_array_member ("projects");
             foreach (unowned Json.Node entry in _projects.get_elements ()) {
                 var _project = new Objects.Project.from_import_json (entry);
+                // Restore values for review, never a request to modify the server.
+                if (_project.caldav_properties_pending) _project.caldav_properties_pending = false;
                 _project.disconnect_store_signals ();
 
                 if (_project.backend_type == SourceType.TODOIST || skipped_source_ids.contains (_project.source_id)) {
@@ -373,6 +378,40 @@ public class Objects.Backup : Object {
                 if (_item.id != "") {
                     kept_item_ids.add (_item.id);
                 }
+            }
+        }
+
+        if (node.has_member ("pending_changes")) {
+            if (node.get_member ("pending_changes").get_node_type () != Json.NodeType.ARRAY) {
+                error = "Invalid pending changes";
+                return;
+            }
+            var by_id = new Gee.HashMap<string, Objects.Item> ();
+            foreach (var item in items) by_id[item.id] = item;
+            foreach (var row in node.get_array_member ("pending_changes").get_elements ()) {
+                if (row.get_node_type () != Json.NodeType.OBJECT ||
+                    !has_fields (row.get_object (), "item_id operation title", typeof (string))) {
+                    error = "Invalid pending change";
+                    return;
+                }
+                var entry = row.get_object ();
+                var item = by_id[entry.get_string_member ("item_id")];
+                // Keep never-uploaded tasks, their attachments and reminders together.
+                if (item != null && item.ical_url == "" && entry.get_string_member ("operation") == "create") {
+                    recovery_items.add (item);
+                    continue;
+                }
+                var copy = item != null ? item.duplicate () : new Objects.Item ();
+                copy.id = Uuid.string_random ();
+                if (item == null) copy.content = entry.get_string_member ("title");
+                else {
+                    copy.deadline_date = item.deadline_date;
+                    copy.checked = item.checked;
+                    copy.completed_at = item.completed_at;
+                }
+                copy.description = "%s · %s\n%s".printf (entry.get_string_member ("operation"),
+                    entry.get_string_member ("item_id"), copy.description);
+                recovery_items.add (copy);
             }
         }
 

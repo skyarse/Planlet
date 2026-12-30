@@ -65,7 +65,7 @@ namespace PlanifyCLI {
             return true;
         }
 
-        public static bool validate_parent_id (string? parent_id, out string? error_message, string task_id = "") {
+        public static bool validate_parent_id (string? parent_id, out string? error_message, string task_id = "", string project_id = "") {
             error_message = null;
 
             if (parent_id == null || parent_id.strip () == "") {
@@ -83,6 +83,10 @@ namespace PlanifyCLI {
                 var parent = Services.Store.instance ().get_item (current);
                 if (parent == null) {
                     error_message = _("Error: Parent task ID '%s' not found").printf (current);
+                    return false;
+                }
+                if (project_id != "" && parent.project_id != project_id) {
+                    error_message = _("Parent and subtask must be in the same project.");
                     return false;
                 }
                 current = parent.parent_id;

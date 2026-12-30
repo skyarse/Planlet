@@ -201,6 +201,10 @@ public class Services.Database : GLib.Object {
         }
     }
 
+    internal bool begin_snapshot () {
+        return db != null && db.exec ("BEGIN DEFERRED;", null, null) == Sqlite.OK;
+    }
+
     public bool begin_transaction () {
         if (db == null) return false;
         if (db.exec ("BEGIN IMMEDIATE;", null, out errormsg) != Sqlite.OK) {
@@ -916,7 +920,17 @@ public class Services.Database : GLib.Object {
 
     public Gee.ArrayList<Objects.Source> get_sources_collection () {
         try {
-            return read_sources ();
+            var sources = read_sources ();
+            foreach (var source in sources) {
+                if (source.source_type != SourceType.CALDAV) continue;
+                if (source.caldav_data.password != "") {
+                    // Only replace legacy JSON after verified keyring storage.
+                    if (Services.CalDAV.Credentials.save (source)) update_source (source);
+                } else {
+                    Services.CalDAV.Credentials.load (source);
+                }
+            }
+            return sources;
         } catch (IOError e) {
             warning ("%s", e.message);
             return new Gee.ArrayList<Objects.Source> ();
@@ -943,6 +957,7 @@ public class Services.Database : GLib.Object {
     }
 
     public bool insert_source (Objects.Source source) {
+        if (!Services.CalDAV.Credentials.save (source)) return false;
         Sqlite.Statement stmt;
 
         sql = """
@@ -993,6 +1008,7 @@ public class Services.Database : GLib.Object {
     }
 
     public bool update_source (Objects.Source source) {
+        if (!Services.CalDAV.Credentials.save (source)) return false;
         Sqlite.Statement stmt;
 
         sql = """
@@ -1927,13 +1943,25 @@ public class Services.Database : GLib.Object {
         Reminders
      */
 
+    public bool mark_reminder_sent (Objects.Reminder reminder, int64 occurrence) {
+        Sqlite.Statement stmt;
+        if (db.prepare_v2 ("UPDATE Reminders SET notify_uid=? WHERE id=? AND COALESCE(notify_uid,0) != ?",
+                           -1, out stmt) != Sqlite.OK) return false;
+        stmt.bind_int64 (1, occurrence);
+        stmt.bind_text (2, reminder.id);
+        stmt.bind_int64 (3, occurrence);
+        if (stmt.step () != Sqlite.DONE || db.changes () != 1) return false;
+        reminder.notify_uid = occurrence;
+        return true;
+    }
+
     public bool insert_reminder (Objects.Reminder reminder) {
         Sqlite.Statement stmt;
         string sql;
 
         sql = """
-            INSERT OR IGNORE INTO Reminders (id, item_id, type, due, mm_offset)
-            VALUES ($id, $item_id, $type, $due, $mm_offset);
+            INSERT OR IGNORE INTO Reminders (id, item_id, type, due, mm_offset, notify_uid)
+            VALUES ($id, $item_id, $type, $due, $mm_offset, $notify_uid);
         """;
 
         if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
@@ -1942,6 +1970,7 @@ public class Services.Database : GLib.Object {
         set_parameter_str (stmt, "$type", reminder.reminder_type.to_string ());
         set_parameter_str (stmt, "$due", reminder.due.to_string ());
         set_parameter_int (stmt, "$mm_offset", reminder.mm_offset);
+        stmt.bind_int64 (stmt.bind_parameter_index ("$notify_uid"), reminder.notify_uid);
 
         int result = stmt.step ();
         if (result != Sqlite.DONE) {
@@ -1953,7 +1982,7 @@ public class Services.Database : GLib.Object {
     }
 
     internal Gee.ArrayList<Objects.Reminder> read_reminders () throws IOError {
-        return read_rows<Objects.Reminder> ("SELECT id, item_id, type, due, mm_offset FROM Reminders;", _fill_reminder);
+        return read_rows<Objects.Reminder> ("SELECT id, item_id, type, due, mm_offset, notify_uid FROM Reminders;", _fill_reminder);
     }
 
     public Gee.ArrayList<Objects.Reminder> get_reminders_collection () {
@@ -1972,6 +2001,7 @@ public class Services.Database : GLib.Object {
         return_value.reminder_type = stmt.column_text (2) == "absolute" ? ReminderType.ABSOLUTE : ReminderType.RELATIVE;
         return_value.due.update_from_json (get_due_parameter (stmt.column_text (3)));
         return_value.mm_offset = stmt.column_int (4);
+        return_value.notify_uid = stmt.column_int64 (5);
         return return_value;
     }
 
@@ -1980,7 +2010,7 @@ public class Services.Database : GLib.Object {
         Sqlite.Statement stmt;
 
         sql = """
-            SELECT id, item_id, type, due, mm_offset FROM Reminders WHERE item_id=$item_id;
+            SELECT id, item_id, type, due, mm_offset, notify_uid FROM Reminders WHERE item_id=$item_id;
         """;
 
         db.prepare_v2 (sql, sql.length, out stmt);
@@ -2086,7 +2116,7 @@ public class Services.Database : GLib.Object {
      * Queue
      */
 
-    public void insert_queue (Objects.Queue queue) {
+    public bool insert_queue (Objects.Queue queue) {
         Sqlite.Statement stmt;
 
         sql = """
@@ -2094,7 +2124,7 @@ public class Services.Database : GLib.Object {
             VALUES ($uuid, $object_id, $query, $temp_id, $args, $source_id, $date_added);
         """;
 
-        db.prepare_v2 (sql, sql.length, out stmt);
+        if (db.prepare_v2 (sql, sql.length, out stmt) != Sqlite.OK) return false;
         set_parameter_str (stmt, "$uuid", queue.uuid);
         set_parameter_str (stmt, "$object_id", queue.object_id);
         set_parameter_str (stmt, "$query", queue.query);
@@ -2103,9 +2133,11 @@ public class Services.Database : GLib.Object {
         set_parameter_str (stmt, "$source_id", queue.source_id);
         set_parameter_str (stmt, "$date_added", queue.date_added);
 
-        if (stmt.step () != Sqlite.DONE) {
-            warning ("Error: %d: %s", db.errcode (), db.errmsg ());
-        }
+        return stmt.step () == Sqlite.DONE;
+    }
+
+    public Gee.ArrayList<Objects.Queue> read_pending_queue () throws IOError {
+        return read_rows<Objects.Queue> ("SELECT * FROM Queue WHERE query LIKE 'caldav:%' ORDER BY date_added;", _fill_queue);
     }
 
     public Gee.ArrayList<Objects.Queue> get_all_queue (string source_id = "") {

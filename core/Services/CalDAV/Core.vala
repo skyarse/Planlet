@@ -135,6 +135,7 @@ public class Services.CalDAV.Core : GLib.Object {
                         }
                     }
 
+                    if (!WebDAVClient.is_same_auth_origin (base_url, location)) return base_url;
                     return location;
                 }
             }
@@ -228,9 +229,10 @@ public class Services.CalDAV.Core : GLib.Object {
     }
 
     // TODO: why is this a seperate method, can this be merged with login?
-    public async HttpResponse add_caldav_account (Objects.Source source, GLib.Cancellable cancellable) {
+    public async HttpResponse add_caldav_account (Objects.Source source, GLib.Cancellable cancellable) throws IOError {
         Services.LogService.get_default ().info ("CalDAV.Core", "Adding CalDAV account");
         HttpResponse response = new HttpResponse ();
+        var added = new Gee.ArrayList<Objects.Project> ();
         var caldav_client = get_client (source);
 
         try {
@@ -256,7 +258,11 @@ public class Services.CalDAV.Core : GLib.Object {
                 var batch_end = int.min (i + BATCH_SIZE, projects.size);
                 
                 for (int j = i; j < batch_end; j++) {
-                    Services.Store.instance ().insert_project (projects[j]);
+                    cancellable.set_error_if_cancelled ();
+                    if (!Services.Store.instance ().insert_project (projects[j])) {
+                        throw new IOError.FAILED (_("Failed to save project"));
+                    }
+                    added.add (projects[j]);
                 }
                 
                 yield Util.nap (10);
@@ -270,18 +276,16 @@ public class Services.CalDAV.Core : GLib.Object {
                 }
             }
 
-            // Insert source after all projects and items are fetched
-            // to avoid concurrent sync triggering duplicate project insertion
-            Services.Store.instance ().insert_source (source);
-
-            // Probe Deck if Nextcloud
+            // Finish cancellable work before publishing the account or writing its secret.
+            bool deck_available = false;
             if (source.caldav_data.caldav_type == CalDAVType.NEXTCLOUD) {
-                bool deck_available = yield Services.Deck.Core.get_default ().probe (source);
-                if (deck_available) {
-                    Services.LogService.get_default ().info ("CalDAV.Core", "Deck detected on Nextcloud instance");
-                    deck_detected (source);
-                }
+                deck_available = yield Services.Deck.Core.get_default ().probe (source);
             }
+            cancellable.set_error_if_cancelled ();
+            if (!Services.Store.instance ().insert_source (source)) {
+                throw new IOError.FAILED (_("Could not save this account. Unlock the system keyring and try again."));
+            }
+            if (deck_available) deck_detected (source);
 
             sync_progress (projects.size, projects.size, _("Sync completed"));
             Services.LogService.get_default ().info ("CalDAV.Core", "Account added successfully, %d projects synced".printf (projects.size));
@@ -289,6 +293,11 @@ public class Services.CalDAV.Core : GLib.Object {
         } catch (Error e) {
             response.error_code = e.code;
             response.error = e.message;
+            foreach (var project in added) {
+                yield Services.Store.instance ().delete_project (project);
+            }
+            clients.unset (source.id);
+            cancellable.set_error_if_cancelled ();
             Services.LogService.get_default ().error ("CalDAV.Core", "Add account error: %s".printf (e.message));
         }
 
@@ -310,9 +319,7 @@ public class Services.CalDAV.Core : GLib.Object {
 
         try {
             var offline_queue = Services.CalDAV.OfflineQueue.get_default ();
-            if (!offline_queue.is_flushing) {
-                yield offline_queue.flush_source (source);
-            }
+            bool uploaded = yield offline_queue.flush_source (source);
 
             var cancellable = new GLib.Cancellable ();
             yield caldav_client.sync (source, cancellable);
@@ -324,9 +331,20 @@ public class Services.CalDAV.Core : GLib.Object {
                 Services.LogService.get_default ().debug ("CalDAV.Core", "Project: '%s' | sync_id: '%s' | url: '%s'".printf (
                     project.name, project.sync_id ?? "(null)", project.calendar_url ?? "(null)"
                 ));
+                if (!project.is_deck && project.caldav_properties_pending) {
+                    var retry = yield caldav_client.update_project (project);
+                    if (retry.status) Services.Store.instance ().update_project (project);
+                    else uploaded = false;
+                }
                 yield caldav_client.sync_tasklist (project, cancellable);
             }
 
+            if (!uploaded) {
+                source.sync_status = new SyncStatus (SyncErrorType.SERVER_ERROR,
+                    _("Sync incomplete"), _("Some changes are still pending. Review them and retry."));
+                source.sync_failed (source.sync_status);
+                return;
+            }
             offline_queue.mark_online ();
             source.sync_finished ();
             source.sync_status = null;

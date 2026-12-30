@@ -30,7 +30,7 @@ async void test_caldav_login_async () throws GLib.Error {
     string? password = Environment.get_variable ("CALDAV_PASS");
 
     if (server_url == null || username == null || password == null) {
-        message ("Skipping CalDAV login test: missing environment variables.");
+        Test.skip ("Missing CalDAV test settings");
         return;
     }
 
@@ -72,6 +72,7 @@ void test_caldav_login () {
 
 int main (string[] args) {
     Test.init (ref args);
+    Services.Database.get_default ().init_database ();
     Test.add_func ("/caldav/login", test_caldav_login);
     return Test.run ();
 }

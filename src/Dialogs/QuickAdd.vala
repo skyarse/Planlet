@@ -57,7 +57,7 @@ public class Dialogs.QuickAdd : Adw.Dialog {
             close ();
         })] = quick_add_widget;
 
-        signal_map[quick_add_widget.add_item_db.connect ((add_item_db))] = quick_add_widget;
+        signal_map[quick_add_widget.item_saved.connect (on_item_saved)] = quick_add_widget;
 
         signal_map[quick_add_widget.parent_can_close.connect ((active) => {
             if (can_close_timeout_id != 0) {
@@ -90,27 +90,7 @@ public class Dialogs.QuickAdd : Adw.Dialog {
         });
     }
 
-    private void add_item_db (Objects.Item item, Gee.ArrayList<Objects.Reminder> reminders) {
-        item.staged_reminders = null;
-        Services.Store.instance ().insert_item (item);
-
-        foreach (Objects.Reminder reminder in reminders) {
-            reminder.item_id = item.id;
-            if (reminder.id == "") {
-                reminder.id = Util.get_default ().generate_id (reminder);
-            }
-            Services.Store.instance ().insert_reminder (reminder);
-        }
-
-        if (Services.Settings.get_default ().get_boolean ("automatic-reminders-enabled") && item.has_time) {
-            var auto_reminder = new Objects.Reminder ();
-            auto_reminder.item_id = item.id;
-            auto_reminder.id = Util.get_default ().generate_id (auto_reminder);
-            auto_reminder.mm_offset = Util.get_reminders_mm_offset ();
-            auto_reminder.reminder_type = ReminderType.RELATIVE;
-            item.add_reminder (auto_reminder);
-        }
-
+    private void on_item_saved (Objects.Item item) {
         Services.EventBus.get_default ().update_section_sort_func (item.project_id, item.section_id, false);
         quick_add_widget.added_successfully ();
     }

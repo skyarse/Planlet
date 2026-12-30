@@ -80,9 +80,9 @@ data class PlanletUiState(
         allTasks.filter { it.parentId == parentId }
 
     fun labelsInProject(projectId: String): List<String> {
-        val allTaskIds = allTasks.map { it.id }.toSet()
+        val activeIds = allTasks.filterNot { it.checked }.mapTo(mutableSetOf()) { it.id }
         return allTasks
-            .filter { !it.checked && it.projectId == projectId && (it.parentId.isNullOrBlank() || it.parentId !in allTaskIds) }
+            .filter { !it.checked && it.projectId == projectId && (it.parentId.isNullOrBlank() || it.parentId !in activeIds) }
             .flatMap { it.labelsList() }
             .distinct()
             .sortedBy { it.lowercase() }
@@ -90,8 +90,8 @@ data class PlanletUiState(
 
     fun visibleTopLevelTasks(todayIso: String = this.todayIso): List<TaskEntity> {
         val q = searchQuery.trim().lowercase()
-        val allTaskIds = allTasks.map { it.id }.toSet()
-        val base = allTasks.filter { it.parentId.isNullOrBlank() || it.parentId !in allTaskIds }
+        val activeIds = allTasks.filterNot { it.checked }.mapTo(mutableSetOf()) { it.id }
+        val base = allTasks.filter { it.parentId.isNullOrBlank() || it.parentId !in activeIds }
         val filtered = when (val dest = destination) {
             NavDestination.Inbox -> base.filter { !it.checked && it.projectId == LocalIds.INBOX_PROJECT_ID }
             NavDestination.Today -> base.filter { !it.checked && !it.dueDateIso.isNullOrBlank() && it.dueDateIso <= todayIso }
@@ -225,8 +225,8 @@ class PlanletViewModel(application: Application) : AndroidViewModel(application)
             rawProjects
         }
 
-        val allTaskIds = tasks.map { it.id }.toSet()
-        val topLevel = tasks.filter { it.parentId.isNullOrBlank() || it.parentId !in allTaskIds }
+        val activeIds = tasks.filterNot { it.checked }.mapTo(mutableSetOf()) { it.id }
+        val topLevel = tasks.filter { it.parentId.isNullOrBlank() || it.parentId !in activeIds }
         val activeTopLevel = topLevel.filter { !it.checked }
         // Match desktop Planlet: project sidebar counts and Completed include subtasks
         val projectCounts = tasks.filter { !it.checked }.groupingBy { it.projectId }.eachCount()

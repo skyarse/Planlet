@@ -180,11 +180,13 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
     }
 
     public Gee.ArrayList<QueueEntryInfo> get_pending_entries () {
+        if (!Services.Database.get_default ().is_opened) return new Gee.ArrayList<QueueEntryInfo> ();
+        return describe_entries (Services.Database.get_default ().get_all_queue ());
+    }
+
+    internal static Gee.ArrayList<QueueEntryInfo> describe_entries (Gee.ArrayList<Objects.Queue> rows) {
         var list = new Gee.ArrayList<QueueEntryInfo> ();
-        if (!Services.Database.get_default ().is_opened) {
-            return list;
-        }
-        foreach (var q in Services.Database.get_default ().get_all_queue ()) {
+        foreach (var q in rows) {
             if (!q.query.has_prefix ("caldav:")) {
                 continue;
             }
@@ -248,8 +250,8 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
         return null;
     }
 
-    public void enqueue_create (Objects.Item item) {
-        if (item.project == null) return;
+    public bool enqueue_create (Objects.Item item) {
+        if (item.project == null) return false;
         var q = find_existing_for_item (item.id) ?? new Objects.Queue ();
         if (q.uuid == "") {
             q.uuid = Util.get_default ().generate_id ();
@@ -263,13 +265,14 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
             item.content ?? "", "", "", "", item.project_id, "",
             new GLib.DateTime.now_utc ().to_unix ()
         );
-        Services.Database.get_default ().insert_queue (q);
+        if (!Services.Database.get_default ().insert_queue (q)) return false;
         refresh_pending_count ();
         status_changed ();
+        return true;
     }
 
-    public void enqueue_update (Objects.Item item, string base_vtodo, string base_etag, bool is_complete = false) {
-        if (item.project == null) return;
+    public bool enqueue_update (Objects.Item item, string base_vtodo, string base_etag, bool is_complete = false) {
+        if (item.project == null) return false;
         var existing = find_existing_for_item (item.id);
         string kept_base = base_vtodo;
         string kept_etag = base_etag;
@@ -321,9 +324,10 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
             item.content ?? "", kept_base, kept_etag, kept_url, item.project_id, kept_dest_project_id,
             new GLib.DateTime.now_utc ().to_unix ()
         );
-        Services.Database.get_default ().insert_queue (q);
+        if (!Services.Database.get_default ().insert_queue (q)) return false;
         refresh_pending_count ();
         status_changed ();
+        return true;
     }
 
     public void enqueue_delete (Objects.Item item, string base_vtodo, string base_etag) {
@@ -373,12 +377,11 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
         status_changed ();
     }
 
-    public void enqueue_move (Objects.Item item, string dest_project_id, string base_vtodo, string base_etag) {
-        if (item.project == null) return;
+    public bool enqueue_move (Objects.Item item, string dest_project_id, string base_vtodo, string base_etag) {
+        if (item.project == null) return false;
         var existing = find_existing_for_item (item.id);
         if (existing != null && existing.query == "caldav:create") {
-            enqueue_create (item);
-            return;
+            return enqueue_create (item);
         }
 
         string kept_base = base_vtodo;
@@ -412,12 +415,36 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
             item.content ?? "", kept_base, kept_etag, kept_url, item.project_id, dest_project_id,
             new GLib.DateTime.now_utc ().to_unix ()
         );
-        Services.Database.get_default ().insert_queue (q);
+        if (!Services.Database.get_default ().insert_queue (q)) return false;
         refresh_pending_count ();
         status_changed ();
+        return true;
+    }
+
+    public bool has_pending (string item_id, string url = "", string source_id = "") {
+        foreach (var row in Services.Database.get_default ().get_all_queue (source_id)) {
+            if (!row.query.has_prefix ("caldav:")) continue;
+            if (row.object_id == item_id) return true;
+            if (url == "") continue;
+            var args = parse_args (row.args);
+            if (args != null && args.has_member ("ical_url") && args.get_string_member ("ical_url") == url) return true;
+        }
+        return false;
     }
 
     public async void retry_now () {
+        if (is_flushing) return;
+        var db = Services.Database.get_default ();
+        foreach (var row in db.get_all_queue ()) {
+            if (!row.query.has_prefix ("caldav:")) continue;
+            var args = parse_args (row.args);
+            if (args == null || !args.has_member ("stuck_error")) continue;
+            args.remove_member ("stuck_error");
+            var node = new Json.Node (Json.NodeType.OBJECT);
+            node.set_object (args);
+            row.args = Json.to_string (node, false);
+            db.insert_queue (row);
+        }
         backoff_index = 0;
         cancel_timers ();
         yield probe_and_flush ();
@@ -485,14 +512,16 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
 
         try {
             var client = Services.CalDAV.Core.get_default ().get_client (source);
-            foreach (var q in entries) {
+            foreach (var entry in entries) {
+                var q = entry;
                 var args = parse_args (q.args);
                 if (args == null) {
-                    Services.Database.get_default ().remove_queue (q.uuid);
+                    all_ok = false;
                     continue;
                 }
                 string stuck = args.has_member ("stuck_error") ? args.get_string_member ("stuck_error") : "";
                 if (stuck != "") {
+                    all_ok = false;
                     continue;
                 }
 
@@ -529,9 +558,10 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
                             Services.Store.instance ().update_item (item);
                         }
                     } else {
-                        res = yield client.put_vtodo_with_etag (target_url, item.to_vtodo (), base_etag);
+                        string submitted = item.to_vtodo ();
+                        res = yield client.put_vtodo_with_etag (target_url, submitted, base_etag);
                         if (res.status) {
-                            item.extra_data = Util.generate_extra_data (target_url, res.data ?? "", item.to_vtodo ());
+                            item.extra_data = Util.generate_extra_data (target_url, res.data ?? "", submitted);
                             Services.Store.instance ().update_item (item);
                         } else if (res.error_code == 412) {
                             res = yield resolve_conflict_three_way (client, item, target_url, base_vtodo, local_ts);
@@ -572,12 +602,27 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
                     }
                     res = yield client.move_item (item, dest_proj);
                     if (res.status) {
-                        // Also push any local edits made while offline after queuing the move.
-                        var put_res = yield client.add_item (item, true);
-                        if (!put_res.status && is_network_error (put_res.error_code, put_res.error)) {
-                            res = put_res;
+                        // Persist the acknowledged MOVE before attempting the edit.
+                        var db = Services.Database.get_default ();
+                        var latest = find_existing_for_item (item.id);
+                        if (latest == null || latest.query != "caldav:move" || !db.begin_transaction ()) {
+                            all_ok = false;
+                            continue;
                         }
-                        Services.Store.instance ().update_item (item);
+                        q = latest;
+                        q.query = "caldav:update";
+                        ical_url = item.ical_url;
+                        base_etag = item.etag;
+                        project_id = dest_proj.id;
+                        dest_project_id = "";
+                        q.args = build_args_json (item.content, base_vtodo, base_etag, ical_url, project_id, "", local_ts);
+                        if (!db.insert_queue (q) || !db.update_item (item) || !db.commit_transaction ()) {
+                            db.rollback_transaction ();
+                            all_ok = false;
+                            continue;
+                        }
+                        res = yield client.add_item (item, true);
+                        if (res.status) Services.Store.instance ().update_item (item);
                     }
                 }
 
@@ -588,6 +633,11 @@ public class Services.CalDAV.OfflineQueue : GLib.Object {
                     all_ok = false;
                     break;
                 } else if (res.error_code == 400 || res.error_code == 403) {
+                    var current = find_existing_for_item (q.object_id);
+                    if (current == null || current.temp_id != q.temp_id) {
+                        all_ok = false;
+                        continue;
+                    }
                     // Mark permanently rejected entry as stuck so remaining entries still flush.
                     q.args = build_args_json (title, base_vtodo, base_etag, ical_url, project_id, dest_project_id, local_ts, res.error ?? "HTTP %d".printf (res.error_code));
                     Services.Database.get_default ().insert_queue (q);

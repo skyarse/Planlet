@@ -160,9 +160,8 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 if (propstat.status != Soup.Status.OK) continue;
 
                 var resourcetype = propstat.get_first_prop_with_tagname ("resourcetype");
-                var supported_calendar = propstat.get_first_prop_with_tagname ("supported-calendar-component-set");
 
-                if (is_vtodo_calendar (resourcetype, supported_calendar)) {
+                if (is_vtodo_calendar (resourcetype, response)) {
                     var project = new Objects.Project.from_propstat (propstat, get_absolute_url (href));
                     project.source_id = source.id;
 
@@ -180,6 +179,14 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         return projects;
     }
 
+
+    private static bool has_local_changes (Objects.Project project) {
+        if (project.caldav_properties_pending) return true;
+        foreach (var task in Services.Store.instance ().get_items_by_project (project)) {
+            if (task.ical_url == "" || pending (task)) return true;
+        }
+        return false;
+    }
 
     public async void sync (Objects.Source source, GLib.Cancellable cancellable) throws GLib.Error {
         Services.LogService.get_default ().info ("CalDAV", "Syncing project list");
@@ -214,7 +221,9 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
             if (local_project.is_deck) {
                 continue;
             }
-            if (!server_urls.contains (canonicalize_url (local_project.calendar_url, true))) {
+            if (local_project.calendar_url != "" &&
+                !server_urls.contains (canonicalize_url (local_project.calendar_url, true)) &&
+                !has_local_changes (local_project)) {
                 Services.Store.instance ().delete_project (local_project);
             }
         }
@@ -228,19 +237,18 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 }
 
                 var resourcetype = propstat.get_first_prop_with_tagname ("resourcetype");
-                var supported_calendar = propstat.get_first_prop_with_tagname ("supported-calendar-component-set");
 
                 if (is_deleted_calendar (resourcetype)) {
                     Services.LogService.get_default ().info ("CalDAV", "Removing deleted calendar from server");
-                    Objects.Project ? project = Services.Store.instance ().get_project_via_url (get_absolute_url (href));
-                    if (project != null) {
+                    Objects.Project ? project = Services.Store.instance ().get_project_via_url (get_absolute_url (href), source.id);
+                    if (project != null && !has_local_changes (project)) {
                         Services.Store.instance ().delete_project (project);
                     }
 
                     continue;
                 }
 
-                if (is_vtodo_calendar (resourcetype, supported_calendar)) {
+                if (is_vtodo_calendar (resourcetype, response)) {
                     var name = propstat.get_first_prop_with_tagname ("displayname");
 
                     if (href != null && name != null) {
@@ -248,14 +256,14 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
 
                         // Deck boards are always handled by DeckClient, skip in CalDAV
                         if ("deck--board" in project_url.down ()) {
-                            Objects.Project ? deck_project = Services.Store.instance ().get_project_via_url (project_url);
+                            Objects.Project ? deck_project = Services.Store.instance ().get_project_via_url (project_url, source.id);
                             if (deck_project != null) {
                                 Services.Store.instance ().delete_project (deck_project);
                             }
                             continue;
                         }
 
-                        Objects.Project ? project = Services.Store.instance ().get_project_via_url (project_url);
+                        Objects.Project ? project = Services.Store.instance ().get_project_via_url (project_url, source.id);
 
                         if (project == null) {
                             Services.LogService.get_default ().info ("CalDAV", "Discovered new project, fetching items");
@@ -299,9 +307,8 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 }
 
                 var resourcetype = propstat.get_first_prop_with_tagname ("resourcetype");
-                var supported_calendar = propstat.get_first_prop_with_tagname ("supported-calendar-component-set");
             
-                if (is_vtodo_calendar (resourcetype, supported_calendar)) {
+                if (is_vtodo_calendar (resourcetype, response)) {
                     project.update_from_propstat (propstat, false);
                     Services.Store.instance ().update_project (project);
                     return;
@@ -421,6 +428,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                     progress_callback (responses.size, responses.size, _ ("Loaded tasks for %s…").printf (project.name));
                 }
                 project.add_items_batched (items_list);
+                resolve_out_of_order_section_links (project);
                 foreach (var batched_item in items_list) {
                     batched_item.sync_reminders_from_calendar_data ();
                 }
@@ -493,7 +501,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
 
                 var propstats = response.propstats ();
                 if (response.status == Soup.Status.NOT_FOUND && propstats.size == 0) {
-                    delete_local_resource_by_url (url);
+                    delete_local_resource_by_url (project, url);
                     continue;
                 }
 
@@ -552,15 +560,44 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         }
     }
 
-    private void delete_local_resource_by_url (string url) {
-        Objects.Item? item = Services.Store.instance ().get_item_by_ical_url (url);
-        if (item != null) {
-            Services.Store.instance ().delete_item (item);
-            return;
+    // Keep legacy IDs for the first calendar and namespace only collisions.
+    public static string local_uid (string project_id, string uid) {
+        if (uid == "" || project_id == "") return uid;
+        var store = Services.Store.instance ();
+        string scoped = "cal-" + Checksum.compute_for_string (ChecksumType.SHA256, project_id) + "-" + uid;
+        var item = store.get_item (uid);
+        var section = store.get_section (uid);
+        if (uid.has_prefix ("cal-") && remote_uid (uid) != uid) return scoped;
+        if ((item != null && item.project_id != project_id) ||
+            (section != null && section.project_id != project_id) ||
+            store.get_item (scoped) != null || store.get_section (scoped) != null) return scoped;
+        return uid;
+    }
+
+    public static string remote_uid (string id) {
+        if (id.has_prefix ("cal-") && id.length > 69 && id[68] == '-' &&
+            Regex.match_simple ("^cal-[0-9a-f]{64}-", id)) return id.substring (69);
+        return id;
+    }
+
+    private static bool pending (Objects.Item item) {
+        return Services.CalDAV.OfflineQueue.get_default ().has_pending (item.id, item.ical_url, item.project.source_id);
+    }
+
+    private void delete_local_resource_by_url (Objects.Project project, string url) {
+        var store = Services.Store.instance ();
+        string key = canonicalize_url (url);
+        foreach (var item in store.get_items_by_project (project)) {
+            if (canonicalize_url (item.ical_url) == key) {
+                if (!pending (item)) store.delete_item (item, true);
+                return;
+            }
         }
-        Objects.Section? section = Services.Store.instance ().get_section_by_ical_url (url);
-        if (section != null) {
-            Services.Store.instance ().delete_section (section);
+        foreach (var section in store.get_sections_by_project (project)) {
+            if (canonicalize_url (section.ical_url) == key) {
+                store.delete_section (section, true);
+                return;
+            }
         }
     }
 
@@ -568,7 +605,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         foreach (var item in Services.Store.instance ().get_items_by_project (project)) {
             if (item.parent_id != "") {
                 Objects.Section? section = Services.Store.instance ().get_section (item.parent_id);
-                if (section != null) {
+                if (section != null && section.project_id == project.id) {
                     string old_parent = item.parent_id;
                     item.section_id = section.id;
                     item.parent_id = "";
@@ -603,8 +640,10 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 if (Objects.Section.is_vtodo_section (summary)) {
                     upsert_section_from_vtodo (project, url, etag, vtodo_content);
                 } else {
-                    Objects.Item ? item = Services.Store.instance ().get_item (uid);
-
+                    string key = local_uid (project.id, uid);
+                    if (Services.CalDAV.OfflineQueue.get_default ().has_pending (key, url, project.source_id)) return;
+                    Objects.Item ? item = Services.Store.instance ().get_item (key);
+                    if (item != null && item.is_trash) return;
                     if (item != null) {
                         string old_project_id = item.project_id;
                         string old_section_id = item.section_id;
@@ -659,7 +698,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         string uid = vtodo_comp.get_uid ();
         if (uid == null || uid == "") return;
 
-        Objects.Section ? section = Services.Store.instance ().get_section (uid);
+        Objects.Section ? section = Services.Store.instance ().get_section (local_uid (project.id, uid));
 
         if (section != null) {
             string old_name = section.name;
@@ -727,7 +766,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
             }
             foreach (var stale_item in stale_items) {
                 Services.LogService.get_default ().debug ("CalDAV", "Deleting stale item: %s".printf (stale_item.content));
-                Services.Store.instance ().delete_item (stale_item);
+                if (!pending (stale_item)) Services.Store.instance ().delete_item (stale_item, true);
             }
 
             var stale_sections = new Gee.ArrayList<Objects.Section> ();
@@ -738,7 +777,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
             }
             foreach (var stale_section in stale_sections) {
                 Services.LogService.get_default ().debug ("CalDAV", "Deleting stale section: %s".printf (stale_section.name));
-                Services.Store.instance ().delete_section (stale_section);
+                Services.Store.instance ().delete_section (stale_section, true);
             }
             // Step 3: fetch and update only changed/new items and sections
             foreach (var entry in server_map.entries) {
@@ -747,12 +786,12 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 string server_etag = entry.value;
 
                 Objects.Item? local_item = Services.Store.instance ().get_item_by_ical_url (url);
-                if (local_item != null && server_etag != "" && normalize_etag (local_item.etag) == server_etag) {
+                if (local_item != null && local_item.project_id == project.id && server_etag != "" && normalize_etag (local_item.etag) == server_etag) {
                     continue;
                 }
 
                 Objects.Section? local_section = Services.Store.instance ().get_section_by_ical_url (url);
-                if (local_section != null && server_etag != "" && normalize_etag (local_section.etag) == server_etag) {
+                if (local_section != null && local_section.project_id == project.id && server_etag != "" && normalize_etag (local_section.etag) == server_etag) {
                     continue;
                 }
 
@@ -879,9 +918,11 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         try {
             yield send_request ("PROPPATCH", project.calendar_url, "application/xml", xml, null, null,
                                     { Soup.Status.MULTI_STATUS, Soup.Status.OK, Soup.Status.NO_CONTENT });
+            project.caldav_properties_pending = false;
             project.extra_data = Utils.JsonUtils.set_int (project.extra_data, "caldav_emoji_synced", 1);
             response.status = true;
         } catch (Error e) {
+            project.caldav_properties_pending = true;
             Services.LogService.get_default ().error ("CalDAV", "Failed to update project: %s".printf (e.message));
             response.error_code = e.code;
             response.error = e.message;
@@ -950,10 +991,13 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         try {
             HashTable<string, string>? headers = null;
             string norm_match = normalize_etag (if_match_etag);
-            if (norm_match != "") {
-                headers = new HashTable<string, string> (str_hash, str_equal);
-                headers.insert ("If-Match", norm_match);
+            if (norm_match == "" || norm_match == "*") {
+                response.error_code = 412;
+                response.error = _("Task was modified on another device. Please sync to get the latest version.");
+                return response;
             }
+            headers = new HashTable<string, string> (str_hash, str_equal);
+            headers.insert ("If-Match", norm_match);
             var put_res = yield send_request_ex ("PUT", url, "text/calendar", body, null, null,
                                                  { Soup.Status.NO_CONTENT, Soup.Status.CREATED, Soup.Status.OK }, headers);
             string new_etag = yield resolve_etag_after_put (url, put_res.etag);
@@ -982,10 +1026,13 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         try {
             HashTable<string, string>? headers = null;
             string norm_match = normalize_etag (if_match_etag);
-            if (norm_match != "") {
-                headers = new HashTable<string, string> (str_hash, str_equal);
-                headers.insert ("If-Match", norm_match);
+            if (norm_match == "" || norm_match == "*") {
+                response.error_code = 412;
+                response.error = _("Task was modified on another device. Please sync to get the latest version.");
+                return response;
             }
+            headers = new HashTable<string, string> (str_hash, str_equal);
+            headers.insert ("If-Match", norm_match);
             yield send_request ("DELETE", url, "", null, null, null,
                                 { Soup.Status.NO_CONTENT, Soup.Status.OK, Soup.Status.NOT_FOUND }, headers);
             response.status = true;
@@ -1038,7 +1085,10 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         try {
             HashTable<string, string>? headers = null;
             string norm_etag = normalize_etag (item.etag);
-            if (update && norm_etag != "") {
+            if (!update) {
+                headers = new HashTable<string, string> (str_hash, str_equal);
+                headers.insert ("If-None-Match", "*");
+            } else if (norm_etag != "") {
                 headers = new HashTable<string, string> (str_hash, str_equal);
                 headers.insert ("If-Match", norm_etag);
             }
@@ -1128,12 +1178,20 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
 
         var headers = new HashTable<string,string> (str_hash, str_equal);
         headers.insert ("Destination", destination);
-
+        headers.insert ("Overwrite", "F");
+        string match = normalize_etag (item.etag);
         HttpResponse response = new HttpResponse ();
+        if (match == "" || match == "*") {
+            response.error_code = 412;
+            response.error = _("Task was modified on another device. Please sync to get the latest version.");
+            return response;
+        }
+        headers.insert ("If-Match", match);
 
         try {
-            yield send_request ("MOVE", item.ical_url, "", null, null, null, { Soup.Status.NO_CONTENT, Soup.Status.CREATED }, headers);
-            item.extra_data = Util.generate_extra_data (destination, "", item.calendar_data);
+            var moved = yield send_request_ex ("MOVE", item.ical_url, "", null, null, null, { Soup.Status.NO_CONTENT, Soup.Status.CREATED }, headers);
+            string etag = yield resolve_etag_after_put (destination, moved.etag);
+            item.extra_data = Util.generate_extra_data (destination, etag, item.calendar_data);
             response.status = true;
         } catch (Error e) {
             if ("HTTP 502" in e.message || "HTTP 405" in e.message || "HTTP 501" in e.message) {
@@ -1141,7 +1199,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
                 response = yield move_item_fallback (item, destination_project, destination);
             } else {
                 Services.LogService.get_default ().error ("CalDAV", "Failed to move item: %s".printf (e.message));
-                response.error_code = e.code;
+                response.error_code = "HTTP 412" in e.message ? 412 : e.code;
                 response.error = e.message;
             }
         }
@@ -1153,16 +1211,16 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
         HttpResponse response = new HttpResponse ();
         var body = item.to_vtodo ();
         string old_url = item.ical_url;
-
+        string original_etag = item.etag;
         try {
+            var headers = new HashTable<string,string> (str_hash, str_equal);
+            headers.insert ("If-None-Match", "*");
             var put_res = yield send_request_ex ("PUT", destination, "text/calendar", body, null, null,
-                                                 { Soup.Status.CREATED, Soup.Status.NO_CONTENT, Soup.Status.OK });
+                                                 { Soup.Status.CREATED, Soup.Status.NO_CONTENT, Soup.Status.OK }, headers);
             string new_etag = yield resolve_etag_after_put (destination, put_res.etag);
+            var removed = yield delete_url_if_match (old_url, original_etag);
+            if (!removed.status) return removed;
             item.extra_data = Util.generate_extra_data (destination, new_etag, body);
-
-            yield send_request ("DELETE", old_url, "", null, null, null,
-                                { Soup.Status.NO_CONTENT, Soup.Status.OK, Soup.Status.NOT_FOUND });
-
             response.status = true;
         } catch (Error e) {
             Services.LogService.get_default ().error ("CalDAV", "Failed to move item (fallback): %s".printf (e.message));
@@ -1174,25 +1232,23 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
     }
 
 
-    public async HttpResponse delete_item (Objects.Item item) {
-        Services.LogService.get_default ().info ("CalDAV", "Deleting item");
-        HttpResponse response = new HttpResponse ();
-
+    public async void refresh_delete_conflict (Objects.Item item) {
+        string url = item.ical_url;
+        string version = item.etag;
         try {
-            // NOT_FOUND counts as success, as for sections: an item already deleted elsewhere would
-            // otherwise be undeletable here.
-            yield send_request ("DELETE", item.ical_url, "", null, null, null,
-                                { Soup.Status.NO_CONTENT, Soup.Status.OK, Soup.Status.NOT_FOUND });
-
-            response.status = true;
+            var remote = yield fetch_vtodo_ex (url);
+            if (remote != null && item.ical_url == url && item.etag == version && !pending (item)) {
+                upsert_vtodo_content (item.project, url, normalize_etag (remote.etag), remote.body);
+            }
         } catch (Error e) {
-            Services.LogService.get_default ().error ("CalDAV", "Failed to delete item: %s".printf (e.message));
-            response.error_code = e.code;
-            response.error = e.message;
+            // The next full comparison must also see changes skipped during the undo window.
+            item.project.sync_id = "";
+            Services.Store.instance ().update_project (item.project);
         }
+    }
 
-
-        return response;
+    public async HttpResponse delete_item (Objects.Item item) {
+        return yield delete_url_if_match (item.ical_url, item.etag);
     }
 
     public async HttpResponse add_section (Objects.Section section, bool update = false) {
@@ -1246,26 +1302,19 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
 
 
 
-    private bool is_vtodo_calendar (GXml.DomElement? resourcetype, GXml.DomElement? supported_calendar) {
-        if (resourcetype == null) {
-            return false;
-        }
-
-        bool is_calendar = resourcetype.get_elements_by_tag_name ("calendar").length > 0;
-        if (!is_calendar) {
-            return false;
-        }
-
-        if (supported_calendar != null) {
-            var calendar_comps = supported_calendar.get_elements_by_tag_name ("comp");
-            foreach (GXml.DomElement calendar_comp in calendar_comps) {
-                if (calendar_comp.get_attribute ("name") == "VTODO") {
-                    return true;
-                }
+    private bool is_vtodo_calendar (GXml.DomElement? resource, WebDAVResponse response) {
+        if (resource == null || resource.get_elements_by_tag_name ("calendar").length == 0) return false;
+        foreach (var properties in response.propstats ()) {
+            var supported = properties.get_first_prop_with_tagname ("supported-calendar-component-set");
+            if (supported == null || properties.status == Soup.Status.NOT_FOUND) continue;
+            if (properties.status != Soup.Status.OK) return false;
+            foreach (GXml.DomElement component in supported.get_elements_by_tag_name ("comp")) {
+                if (component.get_attribute ("name") == "VTODO") return true;
             }
+            return false;
         }
-
-        return false;
+        // RFC 4791 section 5.2.3 permits every component when the property is absent.
+        return true;
     }
 
     public bool is_deleted_calendar (GXml.DomElement? resourcetype) {

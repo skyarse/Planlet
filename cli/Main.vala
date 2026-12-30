@@ -127,6 +127,11 @@ namespace PlanifyCLI {
             }
 
             if (item.project_id != target_project.id) {
+                if (item.project.source_id != target_project.source_id || target_project.is_deck || item.project.is_deck) {
+                    stderr.printf ("%s\n", _("Use the desktop app to move tasks between accounts."));
+                    return 1;
+                }
+                item.parent_id = "";
                 item.project_id = target_project.id;
                 item.section_id = "";  // Reset section when moving to new project
                 project_changed = true;
@@ -157,7 +162,7 @@ namespace PlanifyCLI {
 
         // Update parent_id if provided
         if (args.parent_id != null) {
-            if (!TaskValidator.validate_parent_id (args.parent_id, out error_message, item.id)) {
+            if (!TaskValidator.validate_parent_id (args.parent_id, out error_message, item.id, item.project_id)) {
                 stderr.printf ("%s\n", error_message);
                 return 1;
             }
@@ -229,11 +234,13 @@ namespace PlanifyCLI {
         var db = Services.Database.get_default ();
         bool started = db.begin_transaction ();
         if (!started || (project_changed && !store.move_item (item, old_project_id, old_section_id, old_parent_id)) ||
-            !store.update_item (item) || !db.commit_transaction ()) {
+            !store.update_item (item) || !TaskCreator.queue_change (item, project_changed) || !db.commit_transaction ()) {
             if (started) db.rollback_transaction ();
             stderr.printf (_("Error: Failed to save task\n"));
             return 1;
         }
+
+        if (item.project.source_type == SourceType.CALDAV) stderr.printf ("%s\n", _("Saved locally. CalDAV sync pending."));
 
         // Notify main app via DBus
         bool dbus_notified = false;
@@ -292,12 +299,6 @@ namespace PlanifyCLI {
         // Initialize database
         Services.Database.get_default ().init_database ();
 
-        // Validate parent_id if provided
-        if (!TaskValidator.validate_parent_id (args.parent_id, out error_message)) {
-            stderr.printf ("%s\n", error_message);
-            return 1;
-        }
-
         // Find target project
         Objects.Project? target_project = TaskCreator.find_project (
             args.project_id,
@@ -306,6 +307,11 @@ namespace PlanifyCLI {
         );
 
         if (target_project == null) {
+            stderr.printf ("%s\n", error_message);
+            return 1;
+        }
+
+        if (!TaskValidator.validate_parent_id (args.parent_id, out error_message, "", target_project.id)) {
             stderr.printf ("%s\n", error_message);
             return 1;
         }
@@ -371,6 +377,8 @@ namespace PlanifyCLI {
             stderr.printf (_("Error: Failed to save task\n"));
             return 1;
         }
+
+        if (item.project.source_type == SourceType.CALDAV) stderr.printf ("%s\n", _("Saved locally. CalDAV sync pending."));
 
         // Output result
         OutputFormatter.print_task_result (item, target_project);

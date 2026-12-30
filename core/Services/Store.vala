@@ -187,12 +187,14 @@ public class Services.Store : GLib.Object {
      *  Sources
      */
 
-    public void insert_source (Objects.Source source) {
+    public bool insert_source (Objects.Source source) {
         source.child_order = sources.size + 1;
         if (Services.Database.get_default ().insert_source (source)) {
             sources.add (source);
             source_added (source);
+            return true;
         }
+        return false;
     }
 
     public async void delete_source (Objects.Source source) {
@@ -210,6 +212,7 @@ public class Services.Store : GLib.Object {
         }
         
         if (Services.Database.get_default ().delete_source (source)) {
+            Services.CalDAV.Credentials.remove (source);
             foreach (Objects.Label label in get_labels_by_source (source.id)) {
                 delete_label (label);
             }
@@ -278,7 +281,7 @@ public class Services.Store : GLib.Object {
      *  Projects
      */
 
-    public void insert_project (Objects.Project project) {
+    public bool insert_project (Objects.Project project) {
         // Materialize lazy cache before DB insert so loading from SQLite doesn't duplicate the new row.
         var list = projects;
         if (Services.Database.get_default ().insert_project (project)) {
@@ -291,7 +294,9 @@ public class Services.Store : GLib.Object {
             } else {
                 project.parent.subproject_added (project);
             }
+            return true;
         }
+        return false;
     }
 
     public Gee.ArrayList<Objects.Project> get_projects_by_source (string source_id) {
@@ -515,11 +520,12 @@ public class Services.Store : GLib.Object {
         }
     }
 
-    public Objects.Project get_project_via_url (string calendar_url) {
+    public Objects.Project get_project_via_url (string calendar_url, string source_id = "") {
         Objects.Project ? return_value = null;
         string target = Services.CalDAV.WebDAVClient.canonicalize_url (calendar_url, true);
         lock (_projects) {
             foreach (var project in projects) {
+                if (source_id != "" && project.source_id != source_id) continue;
                 if (Services.CalDAV.WebDAVClient.canonicalize_url (project.calendar_url, true) == target) {
                     return_value = project;
                     break;
@@ -579,10 +585,24 @@ public class Services.Store : GLib.Object {
         }
     }
 
-    public void delete_section (Objects.Section section) {
+    public void delete_section (Objects.Section section, bool keep_items = false) {
+        if (keep_items) {
+            var members = new Gee.ArrayList<Objects.Item> ();
+            foreach (var item in items) {
+                if (item.section_id == section.id && item.project_id == section.project_id) members.add (item);
+            }
+            foreach (var item in members) {
+                item.section_id = "";
+                if (!update_item (item)) {
+                    item.section_id = section.id;
+                    return;
+                }
+                Services.EventBus.get_default ().item_moved (item, item.project_id, section.id, item.parent_id);
+            }
+        }
         if (Services.Database.get_default ().delete_section (section)) {
-            foreach (Objects.Item item in section.items) {
-                delete_item (item);
+            if (!keep_items) {
+                foreach (Objects.Item item in section.items) delete_item (item);
             }
 
             var project = get_project (section.project_id);
@@ -706,6 +726,29 @@ public class Services.Store : GLib.Object {
      *  Items
      */
 
+    public bool save_quick_task (Objects.Item item, Gee.ArrayList<Objects.Reminder> alarms, bool offline) {
+        var db = Services.Database.get_default ();
+        if (get_item (item.id) != null || !db.begin_transaction ()) return false;
+        bool saved = db.insert_item (item);
+        foreach (var alarm in alarms) {
+            if (!saved) break;
+            saved = get_reminder (alarm.id) == null && db.insert_reminder (alarm);
+        }
+        if (!saved || (offline && !Services.CalDAV.OfflineQueue.get_default ().enqueue_create (item)) ||
+            !db.commit_transaction ()) {
+            db.rollback_transaction ();
+            return false;
+        }
+        item.staged_reminders = null;
+        insert_item (item, true, false);
+        foreach (var alarm in alarms) {
+            reminders.add (alarm);
+            reminder_added (alarm);
+            item.reminder_added (alarm);
+        }
+        return true;
+    }
+
     public bool insert_item (Objects.Item item, bool insert = true, bool persist = true) {
         var list = items;
         if (!persist || Services.Database.get_default ().insert_item (item)) {
@@ -775,13 +818,19 @@ public class Services.Store : GLib.Object {
         }
     }
 
-    public void delete_item (Objects.Item item) {
+    public void delete_item (Objects.Item item, bool keep_children = false) {
         if (Services.Database.get_default ().delete_item (item)) {
             _items_by_project_cache.unset (item.project_id);
 
 
             foreach (Objects.Item subitem in get_subitems (item)) {
-                delete_item (subitem);
+                if (keep_children) {
+                    subitem.parent_id = "";
+                    update_item (subitem);
+                    Services.EventBus.get_default ().item_moved (subitem, subitem.project_id, subitem.section_id, item.id);
+                } else {
+                    delete_item (subitem);
+                }
             }
 
             item.deleted ();
@@ -811,6 +860,7 @@ public class Services.Store : GLib.Object {
 
 
             foreach (Objects.Item subitem in get_subitems (item)) {
+                if (subitem.project_id != item.project_id) subitem.section_id = "";
                 subitem.project_id = item.project_id;
                 if (!move_item (subitem)) return false;
             }

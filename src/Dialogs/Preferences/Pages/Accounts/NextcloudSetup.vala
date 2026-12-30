@@ -217,6 +217,12 @@ public class Dialogs.Preferences.Pages.NextcloudSetup : Dialogs.Preferences.Page
         nextcloud_provider.start_login_flow.begin (server_entry.text, cancellable, ignore_ssl_row.active, (obj, res) => {
             HttpResponse response = nextcloud_provider.start_login_flow.end (res);
 
+            if (response == null || cancellable.is_cancelled ()) {
+                login_button.is_loading = false;
+                cancel_button.visible = false;
+                return;
+            }
+
             if (response.status) {
                 Services.LogService.get_default ().info ("NextcloudSetup", "Login successful, syncing account");
                 Objects.Source source = (Objects.Source) response.data_object.get_object ();
@@ -235,10 +241,19 @@ public class Dialogs.Preferences.Pages.NextcloudSetup : Dialogs.Preferences.Page
                 });
 
                 core_service.add_caldav_account.begin (source, cancellable, (obj, res) => {
-                    response = core_service.add_caldav_account.end (res);
                     if (deck_signal_id != 0) {
                         core_service.disconnect (deck_signal_id);
                         deck_signal_id = 0;
+                    }
+
+                    try {
+                        response = core_service.add_caldav_account.end (res);
+                    } catch (IOError e) {
+                        main_stack.visible_child_name = "main-page";
+                        login_button.is_loading = false;
+                        cancel_button.visible = false;
+                        if (!(e is IOError.CANCELLED)) accounts_page.show_message_error (e.code, e.message);
+                        return;
                     }
 
                     if (response.status) {

@@ -146,6 +146,15 @@ public class Services.BackupManager : Object {
     }
 
     public bool create_and_distribute_backup (bool automatic = true) {
+        if (automatic && Services.Database.get_default ().get_items_in_trash ().size > 0) {
+            Timeout.add_seconds (5, () => {
+                if (Services.Database.get_default ().get_items_in_trash ().size == 0) {
+                    create_and_distribute_backup ();
+                }
+                return Source.REMOVE;
+            });
+            return false;
+        }
         var backup_file = create_backup ();
         if (backup_file == null) {
             Services.LogService.get_default ().warn ("BackupManager", "Failed to create JSON backup");
@@ -191,6 +200,11 @@ public class Services.BackupManager : Object {
         var directory = File.new_for_path (path);
         var file = directory.get_child (name);
         var staging = directory.get_child (".%s.tmp".printf (Uuid.string_random ()));
+        int pending = Services.CalDAV.OfflineQueue.get_default ().get_pending_entries ().size;
+        if (pending > 0) {
+            Services.EventBus.get_default ().send_toast (new Adw.Toast (
+                _("Unsynced changes in this backup: %d").printf (pending)));
+        }
         var exporter = Services.BackupExporter.get_default ();
 
         // Only publish a complete file. A failed write must never enter the retention list.
@@ -207,10 +221,11 @@ public class Services.BackupManager : Object {
                 staging.replace_contents (json.data, null, false, FileCreateFlags.PRIVATE, null);
             }
             var backup = new Objects.Backup.metadata_from_file (staging);
-            if (!backup.valid ()) {
+            if (!backup.load_full ()) {
                 bundled_files = 0;
                 return null;
             }
+            backup.unload ();
             staging.move (file, FileCopyFlags.NONE);
             backup.path = file.get_path ();
             if (_backups != null) {
@@ -326,7 +341,15 @@ public class Services.BackupManager : Object {
             return;
         }
 
-        for (int i = max_count; i < sorted.size; i++) {
+        // A corrupt or incomplete newer file must not displace a usable backup.
+        int verified = 0;
+        for (int i = 0; i < sorted.size; i++) {
+            if (verified < max_count) {
+                var candidate = new Objects.Backup.from_file (File.new_for_path (sorted[i].path));
+                if (candidate.valid ()) verified++;
+                candidate.unload ();
+                continue;
+            }
             var old_backup = sorted.get (i);
             if (delete_backup_file (old_backup)) {
                 Services.LogService.get_default ().info (
@@ -384,6 +407,10 @@ public class Services.BackupManager : Object {
     }
 
     public string? patch_backup (Objects.Backup backup) {
+        int pending = Services.CalDAV.OfflineQueue.get_default ().get_pending_entries ().size;
+        if (pending > 0) {
+            return _("Sync or review pending changes before restoring (%d).").printf (pending);
+        }
         if (!backup.load_full ()) {
             return _("Selected file is invalid");
         }
@@ -422,6 +449,12 @@ public class Services.BackupManager : Object {
     }
 
     private bool write_backup (Services.Database db, Objects.Backup backup, Utils.ZipArchive.Reader? archive) {
+        // Repeat the queue check under the write lock so a concurrent CLI save cannot be discarded.
+        try {
+            if (!db.read_pending_queue ().is_empty) return false;
+        } catch (IOError e) {
+            return false;
+        }
         if (!db.clear_for_restore ()) return false;
 
         bool has_local = false;
@@ -445,7 +478,24 @@ public class Services.BackupManager : Object {
         foreach (var section in backup.sections) {
             if (!db.insert_section (section)) return false;
         }
+        var local_only = new Gee.HashSet<string> ();
+        if (backup.recovery_items.size > 0) {
+            var review = new Objects.Project ();
+            review.id = Uuid.string_random ();
+            review.source_id = SourceType.LOCAL.to_string ();
+            review.name = _("Unsynced changes to review");
+            if (!db.insert_project (review)) return false;
+            foreach (var copy in backup.recovery_items) local_only.add (copy.id);
+            foreach (var copy in backup.recovery_items) {
+                copy.project_id = review.id;
+                copy.section_id = "";
+                if (!local_only.contains (copy.parent_id)) copy.parent_id = "";
+                if (!db.insert_item (copy)) return false;
+            }
+        }
         foreach (var item in backup.items) {
+            if (local_only.contains (item.id)) continue;
+            if (local_only.contains (item.parent_id)) item.parent_id = "";
             if (!db.insert_item (item)) return false;
         }
         foreach (var reminder in backup.reminders) {

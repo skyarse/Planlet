@@ -22,6 +22,7 @@ core_files = files(
     'Services/BackupExporter.vala',
     'Services/ColorSchemeSettings.vala',
 
+    'Services/CalDAV/Credentials.vala',
     'Services/CalDAV/Core.vala',
     'Services/CalDAV/CalDAVClient.vala',
     'Services/CalDAV/WebDAVClient.vala',

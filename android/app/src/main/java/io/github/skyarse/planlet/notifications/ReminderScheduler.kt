@@ -65,7 +65,7 @@ class ReminderScheduler(
         ) ?: return
         if (triggerMs < nowMs - 60_000L) return
 
-        val pendingIntent = buildPendingIntent(task.id, task.title)
+        val pendingIntent = buildPendingIntent(task.id, task.title, triggerMs)
         val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             alarmManager.canScheduleExactAlarms()
         } else {
@@ -87,11 +87,12 @@ class ReminderScheduler(
         alarmManager.cancel(pendingIntent)
     }
 
-    private fun buildPendingIntent(taskId: String, title: String): PendingIntent {
+    private fun buildPendingIntent(taskId: String, title: String, triggerMs: Long = 0L): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = ACTION_REMINDER
             putExtra(EXTRA_TASK_ID, taskId)
             putExtra(EXTRA_TASK_TITLE, title)
+            putExtra(EXTRA_TRIGGER, triggerMs)
         }
         return PendingIntent.getBroadcast(
             context,
@@ -106,6 +107,7 @@ class ReminderScheduler(
         const val ACTION_REMINDER = "io.github.skyarse.planlet.ACTION_REMINDER"
         const val ACTION_COMPLETE_TASK = "io.github.skyarse.planlet.ACTION_COMPLETE_TASK"
         const val EXTRA_TASK_ID = "task_id"
+        const val EXTRA_TRIGGER = "scheduled_trigger_ms"
         const val EXTRA_TASK_TITLE = "task_title"
 
         fun requestCodeFor(taskId: String): Int = taskId.hashCode() and 0x7fffffff

@@ -5521,3 +5521,45 @@ msgstr "Следующая"
 
 msgid "Open with another player"
 msgstr "Открыть в другом плеере"
+
+msgid "Use the desktop app to move tasks between accounts."
+msgstr "Для переноса задач между аккаунтами откройте приложение на компьютере."
+
+msgid "Saved locally. CalDAV sync pending."
+msgstr "Сохранено на этом устройстве. Задача ожидает синхронизации с CalDAV."
+
+msgid "Parent and subtask must be in the same project."
+msgstr "Задача и её подзадача должны быть в одном проекте."
+
+msgid "Failed to save task"
+msgstr "Не удалось сохранить задачу"
+
+msgid "Failed to save project"
+msgstr "Не удалось сохранить проект"
+
+msgid "Could not save this account. Unlock the system keyring and try again."
+msgstr "Не удалось сохранить аккаунт. Разблокируйте системное хранилище паролей и повторите попытку."
+
+msgid "Sync incomplete"
+msgstr "Синхронизация не завершена"
+
+msgid "Some changes are still pending. Review them and retry."
+msgstr "Часть изменений осталась на устройстве. Проверьте их и повторите синхронизацию."
+
+msgid "Moving tasks to Deck is not supported. The original tasks were kept."
+msgstr "Перенос задач в Deck не поддерживается. Исходные задачи сохранены."
+
+msgid "Move incomplete. The original tasks were kept."
+msgstr "Перенос не завершён. Исходные задачи сохранены."
+
+msgid "Unsynced changes (%d) will be copied to a local project for review. Check the server before moving them back. Deletions will not be replayed."
+msgstr "Неотправленные изменения (%d) сохранятся в отдельном локальном проекте. Перед переносом сверьте их с сервером. Удаления повторно отправляться не будут."
+
+msgid "Unsynced changes in this backup: %d"
+msgstr "Неотправленных изменений в этой копии — %d"
+
+msgid "Sync or review pending changes before restoring (%d)."
+msgstr "Перед восстановлением проверьте неотправленные изменения (%d) и завершите синхронизацию."
+
+msgid "Unsynced changes to review"
+msgstr "Неотправленные изменения для проверки"

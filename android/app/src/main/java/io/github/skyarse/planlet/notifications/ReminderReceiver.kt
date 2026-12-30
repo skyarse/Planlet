@@ -52,6 +52,11 @@ class ReminderReceiver : BroadcastReceiver() {
                     try {
                         val task = app.database.dao().getTask(taskId)
                         if (task == null || task.checked) return@launch
+                        val trigger = ReminderScheduler.computeTriggerEpochMs(
+                            task, morningReminderForDateOnly = app.preferences.settings.value.morningReminderForDateOnly
+                        ) ?: return@launch
+                        if (trigger != intent.getLongExtra(ReminderScheduler.EXTRA_TRIGGER, trigger) ||
+                            trigger > System.currentTimeMillis()) return@launch
                         val project = app.database.dao().getProject(task.projectId)
                         app.reminderScheduler.ensureChannel()
 

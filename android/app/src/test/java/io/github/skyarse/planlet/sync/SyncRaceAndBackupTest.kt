@@ -282,6 +282,8 @@ class SyncRaceAndBackupTest {
             pendingOpsList.count { it.entityId == entityId && (it.opType == "UPSERT_TASK" || it.opType == "MOVE_TASK") }
 
         override fun observePendingOps(): Flow<List<PendingOpEntity>> = MutableStateFlow(pendingOpsList.toList())
+        override suspend fun getPendingOpsForEntity(id: String) = pendingOpsList.filter { it.entityId == id }
+        override suspend fun hasPendingOp(id: Long) = pendingOpsList.any { it.id == id }
         override suspend fun getPendingOpsByAccount(accountId: String): List<PendingOpEntity> = pendingOpsList.filter { it.accountId == accountId }
         override fun observePendingCount(): Flow<Int> = MutableStateFlow(pendingOpsList.size)
         override suspend fun insertPendingOp(op: PendingOpEntity): Long {

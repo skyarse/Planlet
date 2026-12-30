@@ -77,6 +77,17 @@ public class Services.BackupExporter : Object {
     private string build_json (Gee.HashMap<string, string>? attachment_archive_paths,
                                Utils.ZipArchive.Writer? writer) throws Error {
         var db = Services.Database.get_default ();
+        if (!db.begin_snapshot ()) throw new IOError.FAILED ("Cannot start backup snapshot");
+        try {
+            return read_snapshot (db, attachment_archive_paths, writer);
+        } finally {
+            // The read-only snapshot never writes to the live profile.
+            db.rollback_transaction ();
+        }
+    }
+
+    private string read_snapshot (Services.Database db, Gee.HashMap<string, string>? attachment_archive_paths,
+                                  Utils.ZipArchive.Writer? writer) throws Error {
         var builder = new Json.Builder ();
 
         builder.begin_object ();
@@ -151,6 +162,7 @@ public class Services.BackupExporter : Object {
             builder.set_member_name ("is_favorite"); builder.add_boolean_value (project.is_favorite);
             builder.set_member_name ("shared"); builder.add_boolean_value (project.shared);
             builder.set_member_name ("view_style"); builder.add_string_value (project.view_style.to_string ());
+            builder.set_member_name ("sorted_by"); builder.add_string_value (project.sorted_by.to_string ());
             builder.set_member_name ("sort_order"); builder.add_int_value (project.sort_order);
             builder.set_member_name ("parent_id"); builder.add_string_value (safe (project.parent_id));
             builder.set_member_name ("collapsed"); builder.add_boolean_value (project.collapsed);
@@ -188,10 +200,28 @@ public class Services.BackupExporter : Object {
         }
         builder.end_array ();
 
+        // Preserve the intent for review, never executable network requests from an archive.
+        builder.set_member_name ("pending_changes");
+        builder.begin_array ();
+        foreach (var change in Services.CalDAV.OfflineQueue.describe_entries (db.read_pending_queue ())) {
+            builder.begin_object ();
+            builder.set_member_name ("item_id"); builder.add_string_value (change.object_id);
+            builder.set_member_name ("operation"); builder.add_string_value (change.op);
+            builder.set_member_name ("title"); builder.add_string_value (change.title);
+            builder.end_object ();
+        }
+        builder.end_array ();
+
         // Items
         builder.set_member_name ("items");
         builder.begin_array ();
-        foreach (Objects.Item item in db.read_items ()) {
+        var items = db.read_items ();
+        var ids = new Gee.HashSet<string> ();
+        foreach (var row in items) ids.add (row.id);
+        foreach (Objects.Item item in items) {
+            if (item.parent_id != "" && !ids.contains (item.parent_id)) {
+                throw new IOError.INVALID_DATA ("Incomplete task tree");
+            }
             builder.begin_object ();
             builder.set_member_name ("id"); builder.add_string_value (safe (item.id));
             builder.set_member_name ("content"); builder.add_string_value (safe (item.content));

@@ -947,63 +947,109 @@ public class Util : GLib.Object {
     }
 
     public async void move_backend_type_item (Objects.Item item, Objects.Project target_project, string parent_id = "", bool notify = true) {
-        var new_item = item.duplicate ();
-        new_item.project_id = target_project.id;
-        new_item.parent_id = parent_id;
-
+        if (item.loading) return;
+        if (target_project.is_deck) {
+            Services.EventBus.get_default ().send_toast (create_toast (
+                _("Moving tasks to Deck is not supported. The original tasks were kept.")));
+            return;
+        }
         item.loading = true;
         item.sensitive = false;
+        var copies = new Gee.HashMap<string, Objects.Item> ();
+        bool ready = yield copy_for_move (item, target_project, parent_id, copies);
+        item.loading = false;
+        item.sensitive = true;
 
-        if (target_project.source_type == SourceType.LOCAL) {
-            new_item.id = Util.get_default ().generate_id (new_item);
-            yield add_final_duplicate_item (new_item, item, notify);
-        } else if (target_project.source_type == SourceType.CALDAV) {
-            new_item.id = Util.get_default ().generate_id (new_item);
-
-            var caldav_client = Services.CalDAV.Core.get_default ().get_client (new_item.project.source);
-            HttpResponse response = yield caldav_client.add_item (new_item);
-            item.loading = false;
-
-            if (response.status) {
-                yield add_final_duplicate_item (new_item, item, notify);
-            } else {
-                item.sensitive = true;
-            }
+        // A later failure must never cascade-delete children that did not transfer.
+        if (!ready || !tree_matches (item, copies)) {
+            Services.EventBus.get_default ().send_toast (create_toast (
+                _("Move incomplete. The original tasks were kept.")));
+            return;
+        }
+        item.delete_item ();
+        if (notify) {
+            Services.EventBus.get_default ().send_toast (
+                create_toast (_("Moved to %s").printf (target_project.name)));
         }
     }
 
-    public async void add_final_duplicate_item (Objects.Item new_item, Objects.Item item, bool notify = true) {
-        if (new_item.has_parent) {
-            new_item.parent.add_item_if_not_exists (new_item);
+    private static bool tree_matches (Objects.Item item, Gee.HashMap<string, Objects.Item> copies) {
+        var copy = copies[item.id];
+        if (copy == null || copy.content != item.content || copy.description != item.description ||
+            copy.checked != item.checked || copy.deadline_date != item.deadline_date ||
+            copy.pinned != item.pinned || copy.completed_at != item.completed_at ||
+            copy.reminders.size != item.reminders.size || copy.attachments.size != item.attachments.size ||
+            copy.priority != item.priority || copy.due.to_string () != item.due.to_string () ||
+            copy.get_labels_names (copy.labels) != item.get_labels_names (item.labels)) return false;
+        foreach (var attachment in item.attachments) {
+            bool found = false;
+            foreach (var linked in copy.attachments) {
+                if (linked.file_path == attachment.file_path && linked.file_name == attachment.file_name) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+        }
+        foreach (var child in item.items) {
+            if (!tree_matches (child, copies)) return false;
+        }
+        return true;
+    }
+
+    private async bool copy_for_move (Objects.Item original, Objects.Project project, string parent_id,
+                                      Gee.HashMap<string, Objects.Item> copies) {
+        if (copies.has_key (original.id)) return false;
+        // A stable destination ID lets a retry reuse acknowledged copies after a restart.
+        string key = "%s/%s/%s".printf (original.project_id, original.id, project.id);
+        string id = "move-" + Checksum.compute_for_string (ChecksumType.SHA256, key);
+        var store = Services.Store.instance ();
+        var copy = store.get_item (id);
+        if (copy != null) {
+            if (copy.project_id != project.id || copy.parent_id != parent_id) return false;
         } else {
-            new_item.project.add_item_if_not_exists (new_item);
-        }
+            copy = original.duplicate ();
+            copy.id = id;
+            copy.project_id = project.id;
+            copy.parent_id = parent_id;
+            copy.deadline_date = original.deadline_date;
+            copy.checked = original.checked;
+            copy.completed_at = original.completed_at;
+            copy.responsible_uid = original.responsible_uid;
+            copy.added_at = original.added_at;
 
-        foreach (Objects.Reminder reminder in item.reminders) {
-            var _reminder = reminder.duplicate ();
-            _reminder.id = Util.get_default ().generate_id (_reminder);
-            _reminder.item_id = new_item.id;
-            new_item.add_reminder_if_not_exists (_reminder);
+            if (project.source_type == SourceType.CALDAV) {
+                var client = Services.CalDAV.Core.get_default ().get_client (project.source);
+                copy.staged_reminders = original.reminders;
+                var response = yield client.add_item (copy);
+                copy.staged_reminders = null;
+                if (!response.status) return false;
+            } else if (project.source_type != SourceType.LOCAL) {
+                return false;
+            }
+            if (!store.insert_item (copy)) return false;
         }
-
-        foreach (Objects.Attachment attachment in item.attachments) {
-            var _attachment = attachment.duplicate ();
-            _attachment.id = Util.get_default ().generate_id ();
-            _attachment.item_id = new_item.id;
-            new_item.add_attachment_if_not_exists (_attachment);
+        copies[original.id] = copy;
+        foreach (var reminder in original.reminders) {
+            var next = reminder.duplicate ();
+            next.id = id + "-" + reminder.id;
+            next.item_id = id;
+            copy.add_reminder_if_not_exists (next);
         }
-
-        foreach (Objects.Item subitem in item.items) {
-            yield move_backend_type_item (subitem, new_item.project, new_item.id, false);
+        if (store.get_reminders_by_item (copy).size < original.reminders.size) return false;
+        foreach (var attachment in original.attachments) {
+            var next = attachment.duplicate ();
+            next.id = id + "-" + attachment.id;
+            next.item_id = id;
+            copy.add_attachment_if_not_exists (next);
         }
-
-        if (notify) {
-            Services.EventBus.get_default ().send_toast (
-                create_toast (_("Moved to %s").printf (new_item.project.name))
-            );
+        if (store.get_attachments_by_item (copy).size < original.attachments.size) return false;
+        var children = new Gee.ArrayList<Objects.Item> ();
+        children.add_all (original.items);
+        foreach (var child in children) {
+            if (!(yield copy_for_move (child, project, id, copies))) return false;
         }
-
-        item.delete_item ();
+        return true;
     }
 
     public static Gee.ArrayList<Objects.Item> assign_duplicate_child_order (

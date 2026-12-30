@@ -144,6 +144,7 @@
     <string name="backup_exported_toast">Backup saved</string>
     <string name="backup_imported_toast">Imported %1$d task(s)</string>
     <string name="backup_error_toast">Backup error: %1$s</string>
+    <string name="widget_empty_today">No tasks for today</string>
     <string name="widget_title_today">Planlet · Today</string>
     <string name="widget_description">Shows your Planlet tasks on the home screen</string>
     <string name="shortcut_new_task_short">New task</string>

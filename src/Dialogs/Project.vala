@@ -488,6 +488,7 @@ public class Dialogs.Project : Adw.Dialog {
             } else {
                 var caldav_client = Services.CalDAV.Core.get_default ().get_client (project.source);
                 response = yield caldav_client.update_project (project);
+                if (!response.status) Services.Store.instance ().update_project (project);
             }
         } else {
             close ();

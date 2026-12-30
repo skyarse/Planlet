@@ -4208,3 +4208,64 @@ msgstr ""
 #: src/Widgets/MediaPlaybackMenu.vala:166
 msgid "Open with another player"
 msgstr ""
+
+#: cli/Main.vala:131
+msgid "Use the desktop app to move tasks between accounts."
+msgstr ""
+
+#: cli/Main.vala:243 cli/Main.vala:381
+msgid "Saved locally. CalDAV sync pending."
+msgstr ""
+
+#: cli/TaskValidator.vala:89
+msgid "Parent and subtask must be in the same project."
+msgstr ""
+
+#: core/QuickAddCore.vala:908
+msgid "Failed to save task"
+msgstr ""
+
+#: core/Services/CalDAV/Core.vala:263
+msgid "Failed to save project"
+msgstr ""
+
+#: core/Services/CalDAV/Core.vala:286
+msgid "Could not save this account. Unlock the system keyring and try again."
+msgstr ""
+
+#: core/Services/CalDAV/Core.vala:339
+msgid "Sync incomplete"
+msgstr ""
+
+#: core/Services/CalDAV/Core.vala:339
+msgid "Some changes are still pending. Review them and retry."
+msgstr ""
+
+#: core/Utils/Util.vala:953
+msgid "Moving tasks to Deck is not supported. The original tasks were kept."
+msgstr ""
+
+#: core/Utils/Util.vala:966
+msgid "Move incomplete. The original tasks were kept."
+msgstr ""
+
+#: src/Dialogs/Preferences/Pages/Backup.vala:744
+#, c-format
+msgid ""
+"Unsynced changes (%d) will be copied to a local project for review. Check "
+"the server before moving them back. Deletions will not be replayed."
+msgstr ""
+
+#: src/Services/BackupManager.vala:206
+#, c-format
+msgid "Unsynced changes in this backup: %d"
+msgstr ""
+
+#: src/Services/BackupManager.vala:412
+#, c-format
+msgid "Sync or review pending changes before restoring (%d)."
+msgstr ""
+
+#: src/Services/BackupManager.vala:480
+msgid "Unsynced changes to review"
+msgstr ""

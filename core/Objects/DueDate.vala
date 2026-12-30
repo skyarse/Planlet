@@ -31,6 +31,8 @@ public class Objects.DueDate : GLib.Object {
     public string recurrency_end { get; set; default = ""; }
     public bool recurrency_last_day_of_month { get; set; default = false; }
     public bool recurrency_from_completion { get; set; default = false; }
+    public bool explicit_time { get; set; default = false; }
+    public bool end_is_date { get; set; default = false; }
     public bool recurrence_supported { get; set; default = false; }
 
     GLib.DateTime ? _datetime = null;
@@ -82,7 +84,11 @@ public class Objects.DueDate : GLib.Object {
         get {
             if (end_type == RecurrencyEndType.ON_DATE) {
                 var next_recurrency = Utils.Datetime.next_recurrency (datetime, this);
-                return next_recurrency.compare (end_datetime) > -1;
+                if (end_is_date || !recurrency_end.contains ("T")) {
+                    return Utils.Datetime.get_date_only (next_recurrency).compare (
+                        Utils.Datetime.get_date_only (end_datetime)) > 0;
+                }
+                return next_recurrency.compare (end_datetime) > 0;
             } else if (end_type == RecurrencyEndType.AFTER) {
                 return recurrency_count - 1 <= 0;
             }
@@ -164,12 +170,16 @@ public class Objects.DueDate : GLib.Object {
             recurrency_last_day_of_month = bool.parse (object.get_string_member ("recurrency_last_day_of_month"));
         }
 
+        explicit_time = object.has_member ("explicit_time") && object.get_boolean_member ("explicit_time");
+        end_is_date = object.has_member ("end_is_date") && object.get_boolean_member ("end_is_date");
         if (object.has_member ("recurrency_from_completion")) {
             recurrency_from_completion = bool.parse (object.get_string_member ("recurrency_from_completion"));
         }
     }
 
     public void reset () {
+        end_is_date = false;
+        explicit_time = false;
         date = "";
         recurrence_string = "";
         time_zone = "";
@@ -218,6 +228,10 @@ public class Objects.DueDate : GLib.Object {
         builder.set_member_name ("recurrency_last_day_of_month");
         builder.add_string_value (recurrency_last_day_of_month.to_string ());
 
+        builder.set_member_name ("explicit_time");
+        builder.add_boolean_value (explicit_time);
+        builder.set_member_name ("end_is_date");
+        builder.add_boolean_value (end_is_date);
         builder.set_member_name ("recurrency_from_completion");
         builder.add_string_value (recurrency_from_completion.to_string ());
 
@@ -236,6 +250,7 @@ public class Objects.DueDate : GLib.Object {
                 recurrency_weeks == duedate.recurrency_weeks &&
                 recurrency_count == duedate.recurrency_count &&
                 recurrency_end == duedate.recurrency_end &&
+                end_is_date == duedate.end_is_date &&
                 recurrency_last_day_of_month == duedate.recurrency_last_day_of_month &&
                 recurrency_from_completion == duedate.recurrency_from_completion &&
                 is_recurring == duedate.is_recurring);
@@ -256,6 +271,8 @@ public class Objects.DueDate : GLib.Object {
         new_due.recurrency_interval = recurrency_interval;
         new_due.recurrency_count = recurrency_count;
         new_due.recurrency_end = recurrency_end;
+        new_due.explicit_time = explicit_time;
+        new_due.end_is_date = end_is_date;
         new_due.recurrence_supported = recurrence_supported;
         new_due.recurrency_last_day_of_month = recurrency_last_day_of_month;
         new_due.recurrency_from_completion = recurrency_from_completion;

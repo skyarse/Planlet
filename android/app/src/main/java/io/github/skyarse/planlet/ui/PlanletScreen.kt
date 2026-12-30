@@ -287,12 +287,15 @@ fun PlanletScreen(
 
     fun collectWithSubtasks(root: TaskEntity): List<TaskEntity> {
         val result = mutableListOf(root)
+        val byParent = uiState.allTasks.groupBy { it.parentId }
+        val visited = mutableSetOf(root.id)
         val queue = ArrayDeque<String>()
         queue.add(root.id)
         while (queue.isNotEmpty()) {
             val pid = queue.removeFirst()
-            val children = uiState.allTasks.filter { it.parentId == pid }
+            val children = byParent[pid].orEmpty()
             for (child in children) {
+                if (!visited.add(child.id)) continue
                 result.add(child)
                 queue.add(child.id)
             }
