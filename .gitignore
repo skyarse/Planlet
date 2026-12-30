@@ -12,3 +12,5 @@ subprojects/gxml**/
 .DS_Store
 __pycache__/
 *.py[cod]
+
+/subprojects/.wraplock
