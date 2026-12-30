@@ -53,11 +53,14 @@ jobs:
           DISPATCH_RELEASE: ${{ inputs.release || false }}
         run: |
           set -euo pipefail
-          python3 - <<'PYTHON'
+          python3 .github/test_release_inputs.py
+          PYTHONPATH=.github python3 - <<'PYTHON'
           import datetime as dt
           import os
           import re
           import subprocess
+
+          from release_inputs import build_inputs
 
           event = os.environ["EVENT_NAME"]
           ref = os.environ["REF"]
@@ -121,12 +124,13 @@ jobs:
                   return True
               if path.startswith("docs/"):
                   return True
-              if path.startswith(".github/") and path not in (
-                  ".github/workflows/planlet.yml",
-                  ".github/release.sh",
-              ):
-                  return True
-              return False
+              if path == ".github/workflows/planlet.yml":
+                  if not git("ls-tree", "--name-only", latest_tag, "--", path):
+                      return False
+                  before = git("show", f"{latest_tag}:{path}")
+                  after = git("show", f"{target_sha}:{path}")
+                  return build_inputs(before) == build_inputs(after)
+              return path.startswith(".github/") and path != ".github/release.sh"
 
           is_already_released = bool(latest_tag) and (
               subprocess.run(
