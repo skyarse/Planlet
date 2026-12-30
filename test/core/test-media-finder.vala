@@ -99,7 +99,6 @@ namespace Planify.Tests.MediaFinder {
                     "title": "Anime Title",
                     "category": "anime",
                     "diskFolderPath": "downloads/anime/Title",
-                    "nextFile": null,
                     "unwatchedFiles": [
                         {
                             "episode": "1 серия",
@@ -160,6 +159,50 @@ namespace Planify.Tests.MediaFinder {
         } catch (Error e) {
             assert_not_reached ();
         }
+    }
+
+    void test_episode_selection () {
+        string updated;
+        try {
+            var map = Services.MediaFinderService.parse_index_json ("""
+            {"planletByUid":{
+                "gap":{"nextFile":null,"missingEpisodes":["1"],
+                    "unwatchedFiles":[{"episode":"2","path":"downloads/Show/02.mkv"}]},
+                "one":{"nextFile":{"episode":"3","path":"downloads/Show/03.mkv"}},
+                "many":{"nextFile":{"episode":"4","path":"downloads/Show/04.mkv"},
+                    "unwatchedFiles":[{"episode":"4","path":"downloads/Show/04.mkv"},
+                        {"episode":"5","path":"downloads/Show/05.mkv"}]},
+                "split":{"nextFile":{"path":"downloads/Show/06.mkv"},
+                    "unwatchedFiles":[{"path":"downloads/Show/07.mkv"}]},
+                "link":{"link":"https://example.org/online","nextFile":null}
+            }}
+            """, out updated);
+            assert_true (map["gap"].has_episodes);
+            assert_true (map["gap"].needs_episode_menu);
+            assert_false (map["gap"].has_playable);
+            assert_null (map["gap"].next_file);
+            assert_true (map["one"].has_playable);
+            assert_false (map["one"].needs_episode_menu);
+            assert_true (map["one"].unwatched_files.size == 1);
+            assert_true (map["many"].needs_episode_menu);
+            assert_true (map["many"].unwatched_files.size == 2);
+            assert_true (map["split"].unwatched_files.size == 2);
+            assert_cmpstr (map["split"].unwatched_files[0].path, CompareOperator.EQ, "downloads/Show/06.mkv");
+            assert_false (map["link"].has_episodes);
+        } catch (Error e) {
+            assert_not_reached ();
+        }
+    }
+
+    void test_player_preference () {
+        string last = "example.Player.desktop";
+        assert_cmpstr (Services.MediaPlayer.preferred_id ("last", last, false), CompareOperator.EQ, last);
+        assert_cmpstr (Services.MediaPlayer.preferred_id ("app:other.desktop", last, false), CompareOperator.EQ, "other.desktop");
+        foreach (var mode in new string[] { "system", "ask", "unknown", "last", "app:other.desktop" }) {
+            assert_cmpstr (Services.MediaPlayer.preferred_id (mode, last, true), CompareOperator.EQ, "");
+        }
+        assert_cmpstr (Services.MediaPlayer.preferred_id ("ask", last, false), CompareOperator.EQ, "");
+        assert_cmpstr (Services.MediaPlayer.preferred_id ("system", last, false), CompareOperator.EQ, "");
     }
 
     void test_parse_invalid_json_throws () {
@@ -327,6 +370,8 @@ namespace Planify.Tests.MediaFinder {
         Test.add_func ("/core/media_finder/endpoint_url_validation", test_endpoint_url_validation);
         Test.add_func ("/core/media_finder/resolve_local_path", test_resolve_local_path_mapping_and_safety);
         Test.add_func ("/core/media_finder/parse_index_json", test_parse_index_json);
+        Test.add_func ("/core/media_finder/episode_selection", test_episode_selection);
+        Test.add_func ("/core/media_finder/player_preference", test_player_preference);
         Test.add_func ("/core/media_finder/parse_invalid_json", test_parse_invalid_json_throws);
         Test.add_func ("/core/media_finder/extract_http_url_and_host", test_extract_http_url_and_host);
         Test.add_func ("/core/media_finder/sortbox_ipc_and_parsing", test_sortbox_ipc_framing_and_parsing);

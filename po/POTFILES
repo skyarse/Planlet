@@ -46,6 +46,7 @@ core/Services/Deck/DeckClient.vala
 core/Services/EventBus.vala
 core/Services/LogService.vala
 core/Services/MediaFinderService.vala
+core/Services/MediaPlayer.vala
 core/Services/Settings.vala
 core/Services/Store.vala
 core/Utils/Datetime.vala
@@ -190,6 +191,7 @@ src/Widgets/ItemDetailCompleted.vala
 src/Widgets/LabelsSummary.vala
 src/Widgets/MagicButton.vala
 src/Widgets/MediaEpisodePanel.vala
+src/Widgets/MediaPlaybackMenu.vala
 src/Widgets/MultiSelectToolbar.vala
 src/Widgets/PinnedItemsBox.vala
 src/Widgets/ProductivityMiniWidget.vala

@@ -4150,3 +4150,61 @@ msgstr ""
 #: quick-add/MainWindow.vala:9
 msgid "Planlet - Quick Add"
 msgstr ""
+
+#: core/Services/MediaPlayer.vala:88
+#: src/Dialogs/Preferences/Pages/MediaFinder.vala:120
+msgid "Video player"
+msgstr ""
+
+#: core/Services/MediaPlayer.vala:94
+msgid "Choose a player"
+msgstr ""
+
+#: core/Services/MediaPlayer.vala:100
+msgid "Other…"
+msgstr ""
+
+#: core/Services/MediaPlayer.vala:101
+msgid "Play"
+msgstr ""
+
+#: src/Dialogs/Preferences/Pages/MediaFinder.vala:105
+msgid "Always ask"
+msgstr ""
+
+#: src/Dialogs/Preferences/Pages/MediaFinder.vala:107
+msgid "System default"
+msgstr ""
+
+#: src/Dialogs/Preferences/Pages/MediaFinder.vala:111
+msgid "Remember the last player"
+msgstr ""
+
+#: src/Dialogs/Preferences/Pages/MediaFinder.vala:122
+msgid "For local files and the remote index. Sortbox opens its own downloads."
+msgstr ""
+
+#: src/Dialogs/Preferences/Pages/MediaFinder.vala:123
+msgid "Your desktop handles player selection. Sortbox opens its own downloads."
+msgstr ""
+
+#: src/Layouts/ItemRow.vala:1420 src/Widgets/MediaPlaybackMenu.vala:27
+#: src/Widgets/MediaPlaybackMenu.vala:76
+msgid "Choose an episode"
+msgstr ""
+
+#: src/Widgets/MediaEpisodePanel.vala:243 src/Widgets/MediaPlaybackMenu.vala:76
+msgid "Next episode unavailable"
+msgstr ""
+
+#: src/Widgets/MediaPlaybackMenu.vala:33
+msgid "Right-click to choose a player"
+msgstr ""
+
+#: src/Widgets/MediaPlaybackMenu.vala:150
+msgid "Next"
+msgstr ""
+
+#: src/Widgets/MediaPlaybackMenu.vala:166
+msgid "Open with another player"
+msgstr ""
