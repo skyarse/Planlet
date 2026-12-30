@@ -455,7 +455,13 @@ public class Objects.Project : Objects.BaseObject {
         return clean_desc;
     }
 
+    public bool caldav_properties_pending {
+        get { return Utils.JsonUtils.get_int (extra_data, "caldav_properties_pending") != 0; }
+        set { extra_data = Utils.JsonUtils.set_int (extra_data, "caldav_properties_pending", value ? 1 : 0); }
+    }
+
     public void update_from_propstat (Services.CalDAV.WebDAVPropStat propstat, bool update_sync_token = true) {
+        if (caldav_properties_pending) return;
         var displayname = propstat.get_first_prop_with_tagname ("displayname");
         if (displayname != null) {
             name = displayname.text_content;
@@ -514,6 +520,10 @@ public class Objects.Project : Objects.BaseObject {
         is_favorite = node.get_object ().get_boolean_member ("is_favorite");
         shared = node.get_object ().get_boolean_member ("shared");
         view_style = node.get_object ().get_string_member ("view_style") == "board" ? ProjectViewStyle.BOARD : ProjectViewStyle.LIST;
+        if (node.get_object ().has_member ("sorted_by") &&
+            node.get_object ().get_member ("sorted_by").get_value_type () == typeof (string)) {
+            sorted_by = SortedByType.parse (node.get_object ().get_string_member ("sorted_by"));
+        }
         sort_order = (int32) node.get_object ().get_int_member ("sort_order");
         parent_id = node.get_object ().get_string_member ("parent_id");
         collapsed = node.get_object ().get_boolean_member ("collapsed");
@@ -621,7 +631,8 @@ public class Objects.Project : Objects.BaseObject {
                 } else {
                     var caldav_client = Services.CalDAV.Core.get_default ().get_client (source);
                     caldav_client.update_project.begin (this, (obj, res) => {
-                        caldav_client.update_project.end (res);
+                        var result = caldav_client.update_project.end (res);
+                        if (!result.status) Services.EventBus.get_default ().send_error_toast (result.error_code, result.error);
                         Services.Store.instance ().update_project (this);
                         loading = false;
                     });

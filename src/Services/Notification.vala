@@ -159,11 +159,7 @@ public class Services.Notification : GLib.Object {
         var now = new GLib.DateTime.now_local ();
         if (reminder_dt.compare (now) <= 0) {
             cancel_reminder (reminder.id);
-            GLib.Notification? notification = build_notification (reminder);
-            if (notification != null) {
-                Planify.instance.send_notification (reminder.id, notification);
-            }
-            Services.Store.instance ().delete_reminder (reminder);
+            deliver (reminder, reminder.id);
         } else if (Utils.Datetime.is_same_day (reminder_dt, now)) {
             TimeSpan remaining = time_until_now (reminder_dt);
             uint interval = remaining > 0 ? (uint) remaining : 1;
@@ -204,11 +200,19 @@ public class Services.Notification : GLib.Object {
             return;
         }
 
-        GLib.Notification? notification = build_notification (reminder);
-        if (notification != null) {
-            Planify.instance.send_notification (uid, notification);
+        deliver (reminder, uid);
+    }
+
+    private void deliver (Objects.Reminder reminder, string uid) {
+        var notification = build_notification (reminder);
+        if (notification == null) return;
+        bool repeating = reminder.reminder_type == ReminderType.RELATIVE && reminder.item.due.is_recurring;
+        if (repeating) {
+            var date = reminder.item.due.datetime;
+            if (date == null || !Services.Database.get_default ().mark_reminder_sent (reminder, date.to_unix ())) return;
         }
-        Services.Store.instance ().delete_reminder (reminder);
+        Planify.instance.send_notification (uid, notification);
+        if (!repeating) Services.Store.instance ().delete_reminder (reminder);
     }
 
     private GLib.Notification? build_notification (Objects.Reminder reminder) {

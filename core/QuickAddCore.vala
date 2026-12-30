@@ -39,6 +39,7 @@ public class Layouts.QuickAddCore : Adw.Bin {
     private Gtk.Image added_image;
     private Gtk.Stack main_stack;
     private Gtk.ToggleButton create_more_button;
+    private Gtk.Label save_error;
     private Gtk.Revealer info_revealer;
     private Gtk.Overlay animation_overlay;
     private Gtk.Fixed animation_container;
@@ -50,7 +51,7 @@ public class Layouts.QuickAddCore : Adw.Bin {
 
     public signal void hide_destroy ();
     public signal void send_interface_id (string id);
-    public signal void add_item_db (Objects.Item item, Gee.ArrayList<Objects.Reminder> reminders);
+    public signal void item_saved (Objects.Item item);
     public signal void error (HttpResponse response);
     public signal void parent_can_close (bool active);
 
@@ -219,6 +220,9 @@ public class Layouts.QuickAddCore : Adw.Bin {
 
         content_box.append (content_entry);
         content_box.append (info_revealer);
+        save_error = new Gtk.Label (_("Failed to save task")) { visible = false, wrap = true };
+        save_error.add_css_class ("error");
+        content_box.append (save_error);
 
         description_textview = new Widgets.MarkdownEditor () {
             margin_start = 14,
@@ -788,6 +792,7 @@ public class Layouts.QuickAddCore : Adw.Bin {
         }
 
         info_revealer.reveal_child = false;
+        save_error.visible = false;
         content_entry.remove_css_class ("error");
 
         if (content_entry.get_text ().length <= 0 && description_textview.get_text ().length <= 0) {
@@ -859,19 +864,11 @@ public class Layouts.QuickAddCore : Adw.Bin {
                     }
                 });
             } else {
-                var pending_reminders = reminder_button.reminders ();
-                foreach (var r in pending_reminders) {
-                    r.item_id = item.id;
-                    if (r.id == "") {
-                        r.id = Util.get_default ().generate_id (r);
-                    }
-                }
-                item.staged_reminders = pending_reminders;
+                item.staged_reminders = prepare_reminders ();
                 var offline_q = Services.CalDAV.OfflineQueue.get_default ();
                 if (offline_q.is_offline) {
                     is_loading = false;
-                    _add_item (item);
-                    offline_q.enqueue_create (item);
+                    _add_item (item, true);
                     return;
                 }
                 var caldav_client = Services.CalDAV.Core.get_default ().get_client (item.project.source);
@@ -884,8 +881,7 @@ public class Layouts.QuickAddCore : Adw.Bin {
                         _add_item (item);
                     } else if (Services.CalDAV.OfflineQueue.is_network_error (response.error_code, response.error)) {
                         offline_q.mark_offline ();
-                        _add_item (item);
-                        offline_q.enqueue_create (item);
+                        _add_item (item, true);
                     } else {
                         item.staged_reminders = null;
                         error (response);
@@ -897,8 +893,35 @@ public class Layouts.QuickAddCore : Adw.Bin {
         }
     }
 
-    private void _add_item (Objects.Item item) {
-        add_item_db (item, reminder_button.reminders ());
+    private Gee.ArrayList<Objects.Reminder> prepare_reminders () {
+        var alarms = new Gee.ArrayList<Objects.Reminder> ();
+        alarms.add_all (reminder_button.reminders ());
+        int offset = Util.get_reminders_mm_offset ();
+        bool automatic = Services.Settings.get_default ().get_boolean ("automatic-reminders-enabled") && item.has_time;
+        foreach (var alarm in alarms) {
+            alarm.item_id = item.id;
+            if (alarm.id == "") alarm.id = Util.get_default ().generate_id (alarm);
+            if (alarm.reminder_type == ReminderType.RELATIVE && alarm.mm_offset == offset) automatic = false;
+        }
+        if (automatic) {
+            var alarm = new Objects.Reminder () {
+                item_id = item.id, mm_offset = offset, reminder_type = ReminderType.RELATIVE
+            };
+            alarm.id = Util.get_default ().generate_id (alarm);
+            alarms.add (alarm);
+        }
+        return alarms;
+    }
+
+    private void _add_item (Objects.Item item, bool offline = false) {
+        var alarms = item.staged_reminders ?? prepare_reminders ();
+        if (!Services.Store.instance ().save_quick_task (item, alarms, offline)) {
+            is_loading = false;
+            save_error.visible = true;
+            content_entry.add_css_class ("error");
+            return;
+        }
+        item_saved (item);
 
         if (item.has_parent) {
             item.parent.collapsed = true;

@@ -78,7 +78,9 @@ class PlanletWidgetProvider : AppWidgetProvider() {
             val locCtx = localizedContext(context)
             val views = RemoteViews(context.packageName, R.layout.widget_planlet)
             views.setTextViewText(R.id.widget_title, resolveHeaderTitle(context, locCtx))
-            views.setTextViewText(R.id.widget_empty, locCtx.getString(R.string.empty_tasks_title))
+            val filter = (context.applicationContext as? PlanletApp)?.preferences?.settings?.value?.widgetFilter
+            val empty = if (filter == UserSettings.WIDGET_FILTER_TODAY) R.string.widget_empty_today else R.string.empty_tasks_title
+            views.setTextViewText(R.id.widget_empty, locCtx.getString(empty))
 
             val serviceIntent = Intent(context, PlanletWidgetService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)

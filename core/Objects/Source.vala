@@ -112,6 +112,8 @@ public class Objects.Source : Objects.BaseObject {
 
         if (source_type == SourceType.CALDAV) {
             data = new Objects.SourceCalDAVData.from_json (node.get_object ().get_string_member ("data"));
+            // An archive must never overwrite credentials in the local keyring.
+            caldav_data.password = "";
         }
     }
 
@@ -224,7 +226,7 @@ public class Objects.SourceData : GLib.Object {
 }
 
 public class Objects.SourceCalDAVData : Objects.SourceData {
-    string _server_url;
+    string _server_url = "";
     public string server_url {
         set {
             _server_url = value;
@@ -239,7 +241,15 @@ public class Objects.SourceCalDAVData : Objects.SourceData {
         }
     }
     public string username { get; set; default = ""; }
-    public string password { get; set; default = ""; }
+    internal string? saved_key = null;
+    private string _password = "";
+    public string password {
+        get { return _password; }
+        set {
+            saved_key = null;
+            _password = value;
+        }
+    }
     public string user_displayname { get; set; default = ""; }
     public string user_email { get; set; default = ""; }
 
@@ -361,9 +371,6 @@ public class Objects.SourceCalDAVData : Objects.SourceData {
 
         builder.set_member_name ("username");
         builder.add_string_value (username);
-
-        builder.set_member_name ("password");
-        builder.add_string_value (password);
 
         builder.set_member_name ("caldav_type");
         builder.add_string_value (caldav_type.to_string ());

@@ -142,70 +142,83 @@ public class Services.Deck.Core : GLib.Object {
         try {
             var stacks = yield client.get_stacks (board_id, null);
 
-            var server_stack_ids = new Gee.HashSet<int> ();
-
-            stacks.foreach_element ((array, index, node) => {
-                var stack = node.get_object ();
-                if (stack.get_int_member ("deletedAt") > 0) return;
-
-                int stack_id = (int) stack.get_int_member ("id");
-                string stack_etag = stack.get_string_member ("ETag");
-                string stack_title = stack.get_string_member ("title");
-                int stack_order = (int) stack.get_int_member ("order");
-                server_stack_ids.add (stack_id);
-
-                Objects.Section? section = get_section_by_stack_id (project, stack_id);
-
-                if (section == null) {
-                    section = new Objects.Section ();
-                    section.id = Util.get_default ().generate_id (section);
-                    section.project_id = project.id;
-                    section.name = stack_title;
-                    section.section_order = stack_order;
-                    section.extra_data = build_stack_extra_data (stack_id, board_id, stack_etag);
-                    Services.Store.instance ().insert_section (section);
-                } else {
-                    section.name = stack_title;
-                    section.section_order = stack_order;
-                    section.extra_data = build_stack_extra_data (stack_id, board_id, stack_etag);
-                    Services.Store.instance ().update_section (section);
-                }
-
-                // Sync cards
-                var server_card_ids = new Gee.HashSet<int> ();
-                if (stack.has_member ("cards") && !stack.get_null_member ("cards")) {
-                    stack.get_array_member ("cards").foreach_element ((a, i, card_node) => {
-                        var card_obj = card_node.get_object ();
-                        if (card_obj.get_int_member ("deletedAt") == 0) {
-                            server_card_ids.add ((int) card_obj.get_int_member ("id"));
-                        }
-                        upsert_card (source, project, section, board_id, stack_id, card_obj);
-                    });
-                }
-
-                // Delete local items whose cards no longer exist on server
-                foreach (var local_item in Services.Store.instance ().get_items_by_project (project)) {
-                    if (local_item.section_id != section.id) continue;
-                    int local_card_id = (int) Utils.JsonUtils.get_int (local_item.extra_data, "deck_card_id");
-                    if (local_card_id > 0 && !server_card_ids.contains (local_card_id)) {
-                        Services.Store.instance ().delete_item (local_item);
-                    }
-                }
-            });
-
-            // Delete local sections no longer on server
-            foreach (var local_section in Services.Store.instance ().get_sections_by_project (project)) {
-                int local_stack_id = (int) Utils.JsonUtils.get_int (local_section.extra_data, "deck_stack_id");
-                if (local_stack_id > 0 && !server_stack_ids.contains (local_stack_id)) {
-                    Services.Store.instance ().delete_section (local_section);
-                }
-            }
+            apply_stacks (source, project, board_id, stacks);
         } catch (Error e) {
             Services.LogService.get_default ().error ("Deck.Core", "Sync stacks failed: %s".printf (e.message));
         }
     }
 
-    private void upsert_card (Objects.Source source, Objects.Project project, Objects.Section section, int board_id, int stack_id, Json.Object card) {
+    public void apply_stacks (Objects.Source source, Objects.Project project, int board_id, Json.Array stacks) {
+        var server_stack_ids = new Gee.HashSet<int> ();
+        var server_card_ids = new Gee.HashSet<int> ();
+        var cards = new Gee.HashMap<int, Objects.Item> ();
+        var sections = new Gee.HashMap<int, Objects.Section> ();
+        var store = Services.Store.instance ();
+        foreach (var item in store.get_items_by_project (project)) {
+            int id = (int) Utils.JsonUtils.get_int (item.extra_data, "deck_card_id");
+            if (id > 0) cards[id] = item;
+        }
+        foreach (var section in store.get_sections_by_project (project)) {
+            int id = (int) Utils.JsonUtils.get_int (section.extra_data, "deck_stack_id");
+            if (id > 0) sections[id] = section;
+        }
+        bool complete = true;
+
+
+        stacks.foreach_element ((array, index, node) => {
+            var stack = node.get_object ();
+            if (stack.get_int_member ("deletedAt") > 0) return;
+
+            int stack_id = (int) stack.get_int_member ("id");
+            string stack_etag = stack.get_string_member ("ETag");
+            string stack_title = stack.get_string_member ("title");
+            int stack_order = (int) stack.get_int_member ("order");
+            server_stack_ids.add (stack_id);
+
+            Objects.Section? section = sections[stack_id];
+
+            if (section == null) {
+                section = new Objects.Section ();
+                section.id = Util.get_default ().generate_id (section);
+                section.project_id = project.id;
+                section.name = stack_title;
+                section.section_order = stack_order;
+                section.extra_data = build_stack_extra_data (stack_id, board_id, stack_etag);
+                Services.Store.instance ().insert_section (section);
+            } else {
+                section.name = stack_title;
+                section.section_order = stack_order;
+                section.extra_data = build_stack_extra_data (stack_id, board_id, stack_etag);
+                Services.Store.instance ().update_section (section);
+            }
+
+            // Sync cards
+            if (stack.has_member ("cards") && !stack.get_null_member ("cards")) {
+                stack.get_array_member ("cards").foreach_element ((a, i, card_node) => {
+                    var card_obj = card_node.get_object ();
+                    if (card_obj.get_int_member ("deletedAt") == 0) {
+                        server_card_ids.add ((int) card_obj.get_int_member ("id"));
+                    }
+                    upsert_card (source, project, section, board_id, stack_id, card_obj, cards);
+                });
+            }
+
+            else {
+                complete = false;
+            }
+        });
+
+        // Moves are visible only after reading every stack on the board.
+        if (!complete) return;
+        foreach (var entry in cards.entries) {
+            if (!server_card_ids.contains (entry.key)) store.delete_item (entry.value, true);
+        }
+        foreach (var entry in sections.entries) {
+            if (!server_stack_ids.contains (entry.key)) store.delete_section (entry.value, true);
+        }
+    }
+
+    private void upsert_card (Objects.Source source, Objects.Project project, Objects.Section section, int board_id, int stack_id, Json.Object card, Gee.HashMap<int, Objects.Item> cards) {
         if (card.get_int_member ("deletedAt") > 0) return;
 
         int card_id = (int) card.get_int_member ("id");
@@ -214,12 +227,22 @@ public class Services.Deck.Core : GLib.Object {
         string card_description = card.has_member ("description") && !card.get_null_member ("description")
             ? card.get_string_member ("description") : "";
         bool card_done = card.has_member ("done") && !card.get_null_member ("done");
+        string completed = "";
+        if (card_done) {
+            var done = card.get_member ("done");
+            if (done.get_value_type () == typeof (string)) {
+                var stamp = new DateTime.from_iso8601 (done.get_string (), new TimeZone.local ());
+                if (stamp != null) completed = stamp.to_string ();
+            } else if (done.get_value_type () == typeof (bool)) {
+                card_done = done.get_boolean ();
+            }
+        }
 
         string? duedate_str = card.has_member ("duedate") && !card.get_null_member ("duedate")
             ? card.get_string_member ("duedate") : null;
         string? parsed_duedate = parse_deck_duedate (duedate_str);
 
-        Objects.Item? item = get_item_by_card_id (project, card_id);
+        Objects.Item? item = cards[card_id];
 
         if (item == null) {
             item = new Objects.Item ();
@@ -236,14 +259,14 @@ public class Services.Deck.Core : GLib.Object {
 
             if (card_done) {
                 item.checked = true;
-                item.completed_at = new GLib.DateTime.now_local ().to_string ();
+                item.completed_at = completed != "" ? completed : new GLib.DateTime.now_local ().to_string ();
             }
 
             // Labels
             var card_labels = get_card_labels (source, card);
             item.labels = card_labels;
 
-            Services.Store.instance ().insert_item (item, true);
+            if (Services.Store.instance ().insert_item (item, true)) cards[card_id] = item;
         } else {
             string old_section_id = item.section_id;
             item.content = card_title;
@@ -259,7 +282,8 @@ public class Services.Deck.Core : GLib.Object {
             bool old_checked = item.checked;
             item.checked = card_done;
             if (item.checked) {
-                item.completed_at = new GLib.DateTime.now_local ().to_string ();
+                if (completed != "") item.completed_at = completed;
+                else if (!old_checked || item.completed_at == "") item.completed_at = new GLib.DateTime.now_local ().to_string ();
             } else {
                 item.completed_at = "";
             }
@@ -269,6 +293,7 @@ public class Services.Deck.Core : GLib.Object {
                 item.section_id = section.id;
                 item.extra_data = build_card_extra_data (card_id, stack_id, board_id, card_etag);
                 Services.Store.instance ().move_item (item, project.id, old_section_id, "");
+                Services.Store.instance ().update_item (item);
                 Services.EventBus.get_default ().item_moved (item, project.id, old_section_id, "");
             } else {
                 item.section_id = section.id;
@@ -302,15 +327,6 @@ public class Services.Deck.Core : GLib.Object {
         foreach (var section in Services.Store.instance ().get_sections_by_project (project)) {
             if ((int) Utils.JsonUtils.get_int (section.extra_data, "deck_stack_id") == stack_id) {
                 return section;
-            }
-        }
-        return null;
-    }
-
-    public Objects.Item? get_item_by_card_id (Objects.Project project, int card_id) {
-        foreach (var item in Services.Store.instance ().get_items_by_project (project)) {
-            if ((int) Utils.JsonUtils.get_int (item.extra_data, "deck_card_id") == card_id) {
-                return item;
             }
         }
         return null;

@@ -34,6 +34,7 @@ def main() -> int:
 
         env = os.environ.copy()
         env["MOCK_CALDAV_URL"] = f"http://127.0.0.1:{port}"
+        env.update(CALDAV_URL=env["MOCK_CALDAV_URL"], CALDAV_USER="testuser", CALDAV_PASS="testpass")
         env["XDG_DATA_HOME"] = str(tmp_dir / "data")
         env["XDG_CONFIG_HOME"] = str(tmp_dir / "config")
         env["XDG_CACHE_HOME"] = str(tmp_dir / "cache")

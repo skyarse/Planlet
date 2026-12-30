@@ -222,6 +222,7 @@ void test_backup_export_and_zip_roundtrip () {
 
     var proj = new Objects.Project ();
     proj.id = "proj-backup-rt";
+    proj.sorted_by = SortedByType.PRIORITY;
     proj.name = "Backup Project";
     proj.source_id = SourceType.LOCAL.to_string ();
     store.insert_project (proj);
@@ -322,6 +323,41 @@ void test_backup_export_and_zip_roundtrip () {
     var backup = new Objects.Backup.from_file (File.new_for_path (zip_path));
     assert_true (backup.valid ());
     assert_true (backup.items.size > 0);
+    bool sorted = false;
+    foreach (var project in backup.projects) {
+        if (project.id == proj.id) sorted = project.sorted_by == SortedByType.PRIORITY;
+    }
+    assert_true (sorted);
+    var child = new Objects.Item () { id = "undo-child", project_id = proj.id, parent_id = item.id, content = "Child" };
+    assert_true (store.insert_item (child));
+    store.set_item_trash (item, true);
+    assert_null (Services.BackupExporter.get_default ().export_to_json ());
+    assert_false (Services.BackupExporter.get_default ().export_to_zip (
+        Path.build_filename (test_tmp_root, "interrupted.zip"), out bundled));
+    store.set_item_trash (item, false);
+    assert_nonnull (Services.BackupExporter.get_default ().export_to_json ());
+    store.delete_item (child);
+
+    var draft = new Objects.Item () { id = "quick-save", project_id = proj.id, content = "Retry me" };
+    var alarms = new Gee.ArrayList<Objects.Reminder> ();
+    var alarm = new Objects.Reminder () { id = rem_rel.id, item_id = draft.id, mm_offset = 15,
+                                          reminder_type = ReminderType.RELATIVE };
+    alarms.add (alarm);
+    assert_false (store.save_quick_task (draft, alarms, false));
+    assert_null (Services.Database.get_default ().get_item_by_id (draft.id));
+    assert_null (store.get_item (draft.id));
+    alarm.id = "quick-reminder";
+    assert_true (store.save_quick_task (draft, alarms, false));
+    assert_false (store.save_quick_task (draft, alarms, false));
+    assert_cmpint (store.get_reminders_by_item (draft).size, CompareOperator.EQ, 1);
+    store.delete_reminder (alarm);
+    store.delete_item (draft);
+
+    var marker_db = Services.Database.get_default ();
+    assert_true (marker_db.mark_reminder_sent (rem_rel, 1893506400));
+    assert_false (marker_db.mark_reminder_sent (rem_rel, 1893506400));
+    assert_true (marker_db.mark_reminder_sent (rem_rel, 1893592800));
+
     backup.items[0].parent_id = backup.items[0].id;
     assert_false (backup.valid ());
 
@@ -394,6 +430,10 @@ void test_backup_rejects_failed_queries () {
     var exporter = Services.BackupExporter.get_default ();
     string dest = Path.build_filename (test_tmp_root, "failed.zip");
     int count;
+
+    assert_cmpint (fixture.exec ("ALTER TABLE Queue RENAME TO SavedQueue"), CompareOperator.EQ, Sqlite.OK);
+    assert_null (exporter.export_to_json ());
+    assert_cmpint (fixture.exec ("ALTER TABLE SavedQueue RENAME TO Queue"), CompareOperator.EQ, Sqlite.OK);
 
     // First a prepare error, then a step error after one successfully read row.
     assert_cmpint (fixture.exec ("ALTER TABLE Attachments RENAME TO SavedAttachments"), CompareOperator.EQ, Sqlite.OK);
@@ -700,6 +740,39 @@ void test_import_labeled_item_and_offline_queue_revision () {
     assert_true (q_after[0].args.contains ("proj-oq-dest"));
     assert_cmpstr (q_after[0].temp_id, CompareOperator.NE, first_rev);
 
+    assert_true (db.update_item (oq_item));
+    var draft = new Objects.Item ();
+    draft.id = "unsent-draft";
+    draft.project_id = proj_a.id;
+    draft.content = "Offline draft";
+    assert_true (store.insert_item (draft));
+    assert_true (oq.enqueue_create (draft));
+    var change = new Objects.Queue ();
+    change.uuid = "pending-removal";
+    change.query = "caldav:delete";
+    change.object_id = "deleted-task";
+    change.source_id = "caldav-oq";
+    change.args = "{\"title\":\"Deleted note\",\"ical_url\":\"sensitive-server-path\"}";
+    assert_true (db.insert_queue (change));
+    var payload = Services.BackupExporter.get_default ().export_to_json ();
+    assert_nonnull (payload);
+    assert_false ("sensitive-server-path" in payload);
+    var recovery_path = Path.build_filename (test_tmp_root, "recovery.json");
+    try {
+        FileUtils.set_contents (recovery_path, payload);
+    } catch (FileError e) { assert_not_reached (); }
+    var recovery = new Objects.Backup.from_file (File.new_for_path (recovery_path));
+    assert_true (recovery.valid ());
+    assert_cmpint (recovery.recovery_items.size, CompareOperator.EQ, 3);
+    var kept = new Gee.HashSet<string> ();
+    foreach (var task in recovery.recovery_items) kept.add (task.content);
+    assert_true (kept.contains ("Offline draft") && kept.contains ("Deleted note") && kept.contains ("Edited after move"));
+    recovery.unload ();
+    db.remove_queue (change.uuid);
+    foreach (var entry in db.get_all_queue ("caldav-oq")) {
+        if (entry.object_id == draft.id) db.remove_queue (entry.uuid);
+    }
+
     // Stale revision must NOT remove the newer queued update.
     db.remove_queue_if_revision (q_after[0].uuid, first_rev);
     assert_cmpint (db.get_all_queue ("caldav-oq").size, CompareOperator.EQ, 1);
@@ -796,6 +869,95 @@ void test_hidden_source_and_orphan_visibility () {
     store.delete_item (orphan);
 }
 
+void test_deck_moves_keep_local_links () {
+    var store = Services.Store.instance ();
+    var source = new Objects.Source ();
+    source.id = "deck-fixture";
+    source.source_type = SourceType.CALDAV;
+    source.data = new Objects.SourceCalDAVData ();
+    source.caldav_data.server_url = "https://dav.example.test/";
+    assert_true (store.insert_source (source));
+    var project = new Objects.Project ();
+    project.id = "deck-project";
+    project.source_id = source.id;
+    project.name = "Board";
+    project.extra_data = Services.Deck.Core.build_board_extra_data (1, "v1");
+    assert_true (store.insert_project (project));
+    string left = """{"id":10,"title":"Left","order":1,"deletedAt":0,"ETag":"1","cards":[%s]}""";
+    string right = """{"id":20,"title":"Right","order":2,"deletedAt":0,"ETag":"1","cards":[%s]}""";
+    string card = """{"id":77,"title":"Keep","ETag":"1","deletedAt":0,"done":"2024-01-02T03:04:05Z"}""";
+    var deck = Services.Deck.Core.get_default ();
+    var parser = new Json.Parser ();
+    try {
+        parser.load_from_data ("[%s,%s]".printf (left.printf (card), right.printf ("")));
+        deck.apply_stacks (source, project, 1, parser.get_root ().get_array ());
+        var item = store.get_items_by_project (project)[0];
+        string old_section = item.section_id;
+        string stamp = item.completed_at;
+        assert_true (item.checked && stamp.has_prefix ("2024-01-02"));
+        var attachment = new Objects.Attachment ();
+        attachment.id = "deck-link";
+        attachment.item_id = item.id;
+        attachment.file_name = "file";
+        store.insert_attachment (attachment);
+        parser.load_from_data ("[%s,%s]".printf (left.printf (""), right.printf (card)));
+        deck.apply_stacks (source, project, 1, parser.get_root ().get_array ());
+        assert_cmpint (store.get_items_by_project (project).size, CompareOperator.EQ, 1);
+        assert_true (store.get_item (item.id) == item && item.section_id != old_section);
+        assert_true (item.completed_at == stamp);
+        assert_cmpint (store.get_attachments_by_item (item).size, CompareOperator.EQ, 1);
+        parser.load_from_data ("[%s,%s]".printf (left.printf (card), right.printf ("")));
+        deck.apply_stacks (source, project, 1, parser.get_root ().get_array ());
+        assert_true (item.section_id == old_section && store.get_item (item.id) == item);
+        store.delete_attachment (attachment);
+    } catch (Error e) { assert_not_reached (); }
+}
+
+void test_caldav_keyring_migration () {
+    var db = Services.Database.get_default ();
+    var src = new Objects.Source ();
+    src.id = "legacy-keyring";
+    src.source_type = SourceType.CALDAV;
+    src.data = new Objects.SourceCalDAVData ();
+    src.caldav_data.server_url = "https://dav.example.test/";
+    src.caldav_data.username = "fixture";
+    assert_true (db.insert_source (src));
+
+    string path = Path.build_filename (test_tmp_root, "data", "io.github.skyarse.Planlet", "database.db");
+    Sqlite.Database fixture;
+    assert_cmpint (Sqlite.Database.open (path, out fixture), CompareOperator.EQ, Sqlite.OK);
+    assert_cmpint (fixture.exec ("""
+        UPDATE Sources SET data='{"server_url":"https://dav.example.test/","username":"fixture","password":"old-fixture-value"}'
+        WHERE id='legacy-keyring'
+    """), CompareOperator.EQ, Sqlite.OK);
+    Services.CalDAV.Credentials.simulate_locked_keyring = true;
+    db.get_sources_collection ();
+    assert_true (legacy_value_present (fixture));
+    Services.CalDAV.Credentials.simulate_locked_keyring = false;
+    db.get_sources_collection ();
+    assert_false (legacy_value_present (fixture));
+    bool verified = false;
+    foreach (var loaded in db.get_sources_collection ()) {
+        if (loaded.id != src.id) continue;
+        assert_true (loaded.caldav_data.password == "old-fixture-value");
+        loaded.caldav_data.password = "new-fixture-value";
+        assert_true (db.update_source (loaded));
+        Services.CalDAV.Credentials.load (src);
+        verified = src.caldav_data.password == "new-fixture-value";
+    }
+    assert_true (verified);
+    Services.CalDAV.Credentials.remove (src);
+    db.delete_source (src);
+}
+
+bool legacy_value_present (Sqlite.Database db) {
+    Sqlite.Statement stmt;
+    assert_cmpint (db.prepare_v2 ("SELECT data FROM Sources WHERE id='legacy-keyring'", -1, out stmt),
+        CompareOperator.EQ, Sqlite.OK);
+    assert_cmpint (stmt.step (), CompareOperator.EQ, Sqlite.ROW);
+    return "old-fixture-value" in stmt.column_text (0);
+}
+
 void test_checked_trigger_and_ical_url_index () {
     var store = Services.Store.instance ();
     var db = Services.Database.get_default ();
@@ -811,6 +973,14 @@ void test_checked_trigger_and_ical_url_index () {
     caldav_data.password = "p";
     src.data = caldav_data;
     store.insert_source (src);
+    assert_false (src.caldav_data.to_json ().contains ("password"));
+    var persisted = Services.Database.get_default ().get_sources_collection ();
+    bool read_back = false;
+    foreach (var entry in persisted) {
+        if (entry.id == src.id) read_back = entry.caldav_data.password == "p";
+    }
+    assert_true (read_back);
+
 
     var proj = new Objects.Project ();
     proj.id = "proj-ical-idx";
@@ -878,6 +1048,8 @@ int main (string[] args) {
     Test.add_func ("/core/db/recurrence_from_completion_and_reset", test_recurrence_from_completion_and_reset);
     Test.add_func ("/core/db/import_labeled_item_and_offline_queue_revision", test_import_labeled_item_and_offline_queue_revision);
     Test.add_func ("/core/db/hidden_source_and_orphan_visibility", test_hidden_source_and_orphan_visibility);
+    Test.add_func ("/core/db/deck_moves_keep_local_links", test_deck_moves_keep_local_links);
+    Test.add_func ("/core/db/caldav_keyring_migration", test_caldav_keyring_migration);
     Test.add_func ("/core/db/checked_trigger_and_ical_url_index", test_checked_trigger_and_ical_url_index);
 
     return Test.run ();

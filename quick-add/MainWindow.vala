@@ -29,7 +29,7 @@ public class MainWindow : Adw.ApplicationWindow {
 
         quick_add_widget.hide_destroy.connect (hide_destroy);
         quick_add_widget.send_interface_id.connect (send_interface_id);
-        quick_add_widget.add_item_db.connect ((add_item_db));
+        quick_add_widget.item_saved.connect (on_item_saved);
         quick_add_widget.parent_can_close.connect ((active) => {
             Timeout.add (250, () => {
                 can_close = active;
@@ -38,31 +38,7 @@ public class MainWindow : Adw.ApplicationWindow {
         });
     }
 
-    private void add_item_db (Objects.Item item, Gee.ArrayList<Objects.Reminder> reminders) {
-        item.staged_reminders = null;
-        Services.Store.instance ().insert_item (item);
-
-        if (reminders.size > 0) {
-            quick_add_widget.is_loading = true;
-
-            foreach (Objects.Reminder reminder in reminders) {
-                reminder.item_id = item.id;
-                if (reminder.id == "") {
-                    reminder.id = Util.get_default ().generate_id (reminder);
-                }
-                Services.Store.instance ().insert_reminder (reminder);
-            }
-
-            quick_add_widget.is_loading = false;
-        }
-
-        if (Services.Settings.get_default ().get_boolean ("automatic-reminders-enabled") && item.has_time) {
-            var reminder = new Objects.Reminder ();
-            reminder.mm_offset = Util.get_reminders_mm_offset ();
-            reminder.reminder_type = ReminderType.RELATIVE;
-            item.add_reminder (reminder);
-        }
-
+    private void on_item_saved (Objects.Item item) {
         send_interface_id (item.id);
         quick_add_widget.added_successfully ();
     }

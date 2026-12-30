@@ -49,8 +49,9 @@ class CalDavClient(
     private val serverUrl: String,
     username: String,
     password: String,
-    private val http: OkHttpClient = defaultClient()
+    http: OkHttpClient = defaultClient()
 ) {
+    private val http = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
     private val auth = DavAuthSession(username, password)
 
     fun discover(): CalDavDiscoveryResult {
@@ -69,7 +70,7 @@ class CalDavClient(
         )
     }
 
-    fun fetchProjects(calendarHomeUrl: String): List<RemoteProject> {
+    fun fetchProjects(calendarHomeUrl: String, listedUrls: MutableSet<String>? = null): List<RemoteProject> {
         val xml = """<?xml version="1.0" encoding="utf-8"?>
             <d:propfind xmlns:d="DAV:" xmlns:ical="http://apple.com/ns/ical/" xmlns:cal="urn:ietf:params:xml:ns:caldav">
               <d:prop>
@@ -92,6 +93,10 @@ class CalDavClient(
         for (r in ms.responses) {
             val absUrl = DavXml.resolveSafeUrl(calendarHomeUrl, r.href)
             if (DavXml.canonicalizeUrl(absUrl, trailingSlash = true) == homeCanon) continue
+            if (r.propstats.any { it.statusCode == 200 && it.isDeletedCalendar }) continue
+            listedUrls?.add(DavXml.canonicalizeUrl(absUrl, trailingSlash = true))
+            if (r.statusCode >= 400 || r.propstats.any { it.statusCode !in setOf(200, 404) }) continue
+            if (r.propstats.any { it.statusCode == 200 && it.hasComponentSet && !it.supportsVtodo }) continue
             if ("deck--board" in absUrl.lowercase(Locale.US)) continue
             for (ps in r.propstats) {
                 if (ps.statusCode != 200) continue
@@ -192,7 +197,8 @@ class CalDavClient(
         for (r in ms.responses) {
             val absUrl = DavXml.resolveSafeUrl(calendarUrl, r.href)
             if (DavXml.canonicalizeUrl(absUrl, trailingSlash = true) == colCanon) continue
-            val ok = r.propstats.firstOrNull { it.statusCode == 200 } ?: continue
+            val ok = r.propstats.firstOrNull { it.statusCode == 200 }
+                ?: throw IOException("Incomplete ETag listing")
             out.add(EtagEntry(icalUrl = absUrl, etag = ok.etag ?: ""))
         }
         return out
@@ -224,6 +230,7 @@ class CalDavClient(
                 deleted.add(absUrl)
                 continue
             }
+            if (r.propstats.none { it.statusCode == 200 }) throw IOException("Incomplete sync delta")
             for (ps in r.propstats) {
                 if (ps.statusCode != 200) continue
                 val ct = ps.contentType?.lowercase(Locale.US) ?: ""
@@ -294,6 +301,7 @@ class CalDavClient(
             extra["If-Match"] = norm
         }
         val resp = send("DELETE", url, extraHeaders = extra)
+        if (resp.code == 207) validateWriteStatus("DELETE", resp.body)
         if (resp.code !in listOf(200, 204, 207, 404)) {
             throw CalDavHttpException(resp.code, "DELETE failed (HTTP ${resp.code})")
         }
@@ -316,6 +324,7 @@ class CalDavClient(
     }
 
     fun moveVtodo(sourceUrl: String, destinationUrl: String, fallbackBody: String, etag: String): String {
+        DavXml.resolveSafeUrl(validateHttpsUrl(serverUrl), validateHttpsUrl(destinationUrl))
         val version = DavXml.normalizeEtag(etag)
         if (version.isBlank() || version == "*") throw CalDavHttpException(412, "Missing MOVE source ETag")
         val resp = send(
@@ -391,8 +400,20 @@ class CalDavClient(
             </d:propertyupdate>
         """.trimIndent()
         val resp = send("PROPPATCH", calendarUrl, xml, XML_MEDIA)
+        if (resp.code == 207) validateWriteStatus("PROPPATCH", resp.body)
         if (resp.code !in listOf(200, 204, 207)) {
             throw CalDavHttpException(resp.code, "PROPPATCH project failed (HTTP ${resp.code})")
+        }
+    }
+
+    private fun validateWriteStatus(method: String, xml: String) {
+        val responses = DavXml.parseMultiStatus(xml).responses
+        if (responses.isEmpty()) throw IOException("Empty $method result")
+        for (resource in responses) {
+            val codes = resource.propstats.map { it.statusCode } + listOfNotNull(resource.statusCode.takeIf { it != 0 })
+            if (codes.isEmpty()) throw IOException("Missing $method status")
+            val failure = codes.firstOrNull { it !in 200..299 } ?: continue
+            throw CalDavHttpException(failure, "$method failed (HTTP $failure)")
         }
     }
 
@@ -423,18 +444,13 @@ class CalDavClient(
                 if (res.code in listOf(301, 302, 307, 308)) {
                     val loc = res.header("Location")
                     if (!loc.isNullOrBlank()) {
-                        var target = uri.resolve(loc).toASCIIString()
-                        // Prevent https -> http downgrade on misconfigured reverse proxies
-                        if (baseUrl.startsWith("https://", ignoreCase = true) &&
-                            target.startsWith("http://", ignoreCase = true)
-                        ) {
-                            target = "https://" + target.substring(7)
-                        }
-                        return target
+                        return DavXml.resolveSafeUrl(wellKnown, loc)
                     }
                 }
             }
             baseUrl
+        } catch (e: SecurityException) {
+            throw e
         } catch (_: Exception) {
             baseUrl
         }
@@ -536,7 +552,7 @@ class CalDavClient(
         depth: String? = null,
         extraHeaders: Map<String, String> = emptyMap()
     ): RawHttpResponse {
-        val targetUrl = validateHttpsUrl(url)
+        val targetUrl = DavXml.resolveSafeUrl(validateHttpsUrl(serverUrl), validateHttpsUrl(url))
         val firstAuth = auth.initialHeader(method, targetUrl)
         val first = executeOnce(method, targetUrl, body, mediaType, depth, extraHeaders, firstAuth)
         if (first.code != 401 || first.wwwAuthenticate.isEmpty()) {
@@ -609,7 +625,7 @@ class CalDavClient(
             if (!uri.scheme.equals("https", ignoreCase = true)) {
                 throw IllegalArgumentException("Only HTTPS CalDAV servers are supported")
             }
-            if (uri.host.isNullOrBlank()) {
+            if (uri.host.isNullOrBlank() || uri.rawUserInfo != null) {
                 throw IllegalArgumentException("Invalid server URL")
             }
             return uri.toASCIIString()

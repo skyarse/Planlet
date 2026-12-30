@@ -343,12 +343,26 @@ public class Dialogs.Preferences.Pages.CalDAVSetup : Dialogs.Preferences.Pages.B
         Services.LogService.get_default ().info ("CalDAVSetup", "Attempting login");
         HttpResponse response = yield Services.CalDAV.Core.get_default ().login (CalDAVType.GENERIC, dav_endpoint, username_entry.text, password_entry.text, calendar_home, cancellable, ignore_ssl_row.active);
 
+        if (response == null || cancellable.is_cancelled ()) {
+            login_button.is_loading = false;
+            cancel_button.visible = false;
+            return;
+        }
+
         if (response.status) {
             Services.LogService.get_default ().info ("CalDAVSetup", "Login successful, syncing account");
             Objects.Source source = (Objects.Source) response.data_object.get_object ();
             main_stack.visible_child_name = "loading-page";
 
-            response = yield Services.CalDAV.Core.get_default ().add_caldav_account (source, cancellable);
+            try {
+                response = yield Services.CalDAV.Core.get_default ().add_caldav_account (source, cancellable);
+            } catch (IOError e) {
+                main_stack.visible_child_name = "main-page";
+                login_button.is_loading = false;
+                cancel_button.visible = false;
+                if (!(e is IOError.CANCELLED)) accounts_page.show_message_error (e.code, e.message);
+                return;
+            }
 
             if (response.status) {
                 Services.LogService.get_default ().info ("CalDAVSetup", "Account synced successfully");

@@ -168,7 +168,7 @@ public class Objects.Item : Objects.BaseObject {
                 return false;
             }
 
-            return Utils.Datetime.has_time (due.datetime);
+            return due.explicit_time || Utils.Datetime.has_time (due.datetime);
         }
     }
 
@@ -552,7 +552,7 @@ public class Objects.Item : Objects.BaseObject {
             return;
         }
 
-        id = ical_vtodo.get_uid () ?? "";
+        id = Services.CalDAV.CalDAVClient.local_uid (project_id, ical_vtodo.get_uid () ?? "");
         content = ical_vtodo.get_summary () ?? "";
 
         if (ical_vtodo.get_description () != null) {
@@ -581,6 +581,7 @@ public class Objects.Item : Objects.BaseObject {
 
         var vtodo_due = ical_vtodo.get_due ();
         if (!vtodo_due.is_null_time ()) {
+            due.explicit_time = !vtodo_due.is_date ();
             due.date = Utils.Datetime.ical_to_date_time_local (vtodo_due).to_string ();
         } else if (is_update) {
             due.reset ();
@@ -601,7 +602,7 @@ public class Objects.Item : Objects.BaseObject {
 
         ICal.Property ? related_to_property = ical_vtodo.get_first_property (ICal.PropertyKind.RELATEDTO_PROPERTY);
         if (related_to_property != null) {
-            string related_id = related_to_property.get_relatedto ();
+            string related_id = Services.CalDAV.CalDAVClient.local_uid (project_id, related_to_property.get_relatedto ());
             ICal.ParameterReltype reltype = ICal.ParameterReltype.PARENT;
             ICal.Parameter ? reltype_parameter = related_to_property.get_first_parameter (ICal.ParameterKind.RELTYPE_PARAMETER);
 
@@ -1663,7 +1664,7 @@ public class Objects.Item : Objects.BaseObject {
             vcal.add_component (ical);
         }
 
-        ical.set_uid (id);
+        ical.set_uid (Services.CalDAV.CalDAVClient.remote_uid (id));
         ical.set_dtstamp (new ICal.Time.current_with_zone (ICal.Timezone.get_utc_timezone ()));
 
         if (ical.get_first_property (ICal.PropertyKind.CREATED_PROPERTY) == null) {
@@ -1692,17 +1693,25 @@ public class Objects.Item : Objects.BaseObject {
         }
 
         remove_properties_of_kind (ical, ICal.PropertyKind.DUE_PROPERTY);
-        remove_properties_of_kind (ical, ICal.PropertyKind.RRULE_PROPERTY);
+        // Preserve rules the editor cannot fully represent, such as BYMONTHDAY=1,15.
+        var existing_rule = ical.get_first_property (ICal.PropertyKind.RRULE_PROPERTY);
+        bool keep_rule = false;
+        if (existing_rule != null && has_due && due.is_recurring) {
+            var imported = new Objects.DueDate ();
+            Utils.Datetime.recurrence_to_due (existing_rule.get_rrule (), imported);
+            keep_rule = due.is_recurrency_equal (imported);
+        }
+        if (!keep_rule) remove_properties_of_kind (ical, ICal.PropertyKind.RRULE_PROPERTY);
         if (has_due) {
             ICal.Time new_icaltime = Utils.Datetime.datetimes_to_icaltime (
                 due.datetime,
-                Utils.Datetime.has_time (due.datetime) ? due.datetime : null,
+                has_time ? due.datetime : null,
                 null
             );
 
             ical.set_due (new_icaltime);
 
-            if (due.is_recurring) {
+            if (due.is_recurring && !keep_rule) {
                 var rrule = new ICal.Recurrence ();
 
                 if (due.recurrency_type == RecurrencyType.MINUTELY) {
@@ -1789,7 +1798,7 @@ public class Objects.Item : Objects.BaseObject {
                 if (due.recurrency_end != "") {
                     ICal.Time until_icaltime = Utils.Datetime.datetimes_to_icaltime (
                         due.end_datetime,
-                        null,
+                        due.end_is_date ? null : due.end_datetime,
                         null
                     );
 
@@ -1803,9 +1812,9 @@ public class Objects.Item : Objects.BaseObject {
 
         remove_parent_related_to (ical);
         if (parent_id != "") {
-            ical.add_property (new ICal.Property.relatedto (parent_id));
+            ical.add_property (new ICal.Property.relatedto (Services.CalDAV.CalDAVClient.remote_uid (parent_id)));
         } else if (section_id != "" && project != null && project.source_type == SourceType.CALDAV) {
-            ical.add_property (new ICal.Property.relatedto (section_id));
+            ical.add_property (new ICal.Property.relatedto (Services.CalDAV.CalDAVClient.remote_uid (section_id)));
         }
 
         remove_properties_of_kind (ical, ICal.PropertyKind.PERCENTCOMPLETE_PROPERTY);
@@ -2053,6 +2062,15 @@ public class Objects.Item : Objects.BaseObject {
                     loading = false;
                     return;
                 }
+                if (response.error_code == 412) {
+                    Services.Store.instance ().set_item_trash (this, false);
+                    show_item = true;
+                    yield caldav_client.refresh_delete_conflict (this);
+                    Services.EventBus.get_default ().send_error_toast (412,
+                        _("Task was modified on another device. Please sync to get the latest version."));
+                    loading = false;
+                    return;
+                }
                 throw new IOError.FAILED (response.error);
             }
 
@@ -2065,6 +2083,8 @@ public class Objects.Item : Objects.BaseObject {
                 offline_q.enqueue_delete (this, base_vtodo, base_etag);
                 Services.Store.instance ().delete_item (this);
             } else {
+                Services.Store.instance ().set_item_trash (this, false);
+                show_item = true;
                 Services.EventBus.get_default ().send_error_toast (0, e.message);
             }
         }
@@ -2186,11 +2206,42 @@ public class Objects.Item : Objects.BaseObject {
             );
         }
 
+        if (loading) return null;
+        var previous = due;
+        var next = due.duplicate ();
         var next_recurrency = Utils.Datetime.next_recurrency (base_datetime, due);
-        due.date = Utils.Datetime.get_todoist_datetime_format (next_recurrency);
+        next.date = Utils.Datetime.get_todoist_datetime_format (next_recurrency);
+        if (next.end_type == RecurrencyEndType.AFTER) next.recurrency_count--;
 
-        if (due.end_type == RecurrencyEndType.AFTER) {
-            due.recurrency_count = due.recurrency_count - 1;
+        string previous_extra = extra_data;
+        if (project.source_type == SourceType.CALDAV && !project.is_deck) {
+            var pending = duplicate ();
+            pending.id = id;
+            pending.parent_id = parent_id;
+            pending.section_id = section_id;
+            pending.project_id = project_id;
+            pending.extra_data = extra_data;
+            pending.added_at = added_at;
+            pending.due = next;
+            pending.staged_reminders = reminders;
+            loading = true;
+            var client = Services.CalDAV.Core.get_default ().get_client (project.source);
+            var result = yield client.add_item (pending, true);
+            loading = false;
+            if (!result.status || due != previous || extra_data != previous_extra) return null;
+            extra_data = pending.extra_data;
+        }
+        due = next;
+        if (project.is_deck) {
+            loading = true;
+            if (!(yield _update_deck ())) {
+                due = previous;
+                return null;
+            }
+        } else if (!Services.Store.instance ().update_item (this)) {
+            due = previous;
+            extra_data = previous_extra;
+            return null;
         }
 
         foreach (Objects.Item subitem in Services.Store.instance ().get_subitems (this)) {
@@ -2201,26 +2252,6 @@ public class Objects.Item : Objects.BaseObject {
                 subitem.update_async ();
                 Services.EventBus.get_default ().checked_toggled (subitem, old_checked);
             }
-        }
-
-        if (project.source_type == SourceType.LOCAL) {
-            Services.Store.instance ().update_item (this);
-        } else if (project.source_type == SourceType.CALDAV) {
-            loading = true;
-            if (project.is_deck) {
-                yield _update_deck ();
-                Services.Store.instance ().update_item (this);
-            } else {
-                var caldav_client = Services.CalDAV.Core.get_default ().get_client (project.source);
-                var response = yield caldav_client.add_item (this, true);
-                if (response.status) {
-                    Services.Store.instance ().update_item (this);
-                } else {
-                    loading = false;
-                    return null;
-                }
-            }
-            loading = false;
         }
 
         return due.datetime;
@@ -2427,6 +2458,7 @@ public class Objects.Item : Objects.BaseObject {
     }
 
     public void update_date (GLib.DateTime ? datetime) {
+        due.explicit_time = datetime != null && Utils.Datetime.has_time (datetime);
         due.date = datetime == null ? "" : Utils.Datetime.get_todoist_datetime_format (datetime);
         update_due (due);
     }
@@ -2437,6 +2469,8 @@ public class Objects.Item : Objects.BaseObject {
             due.recurrence_string = "";
         }
         
+        due.explicit_time = duedate.explicit_time;
+        due.end_is_date = duedate.end_is_date;
         due.date = duedate.date;
         due.is_recurring = duedate.is_recurring;
         due.recurrency_type = duedate.recurrency_type;
@@ -2637,18 +2671,20 @@ public class Objects.Item : Objects.BaseObject {
         return due.datetime.format ("%FT12:00:00");
     }
 
-    private async void _update_deck (string update_id = "") {
+    private async bool _update_deck (string update_id = "") {
         var deck_client = Services.Deck.Core.get_default ().get_client (project.source);
         string? duedate = get_deck_duedate ();
         try {
             yield deck_client.update_card (get_deck_board_id (), get_deck_stack_id (), get_deck_card_id (),
                 content, description, duedate, checked, child_order);
             yield _sync_deck_labels (deck_client);
-            Services.Store.instance ().update_item (this, update_id);
+            return Services.Store.instance ().update_item (this, update_id);
         } catch (Error e) {
             Services.LogService.get_default ().error ("Deck", "Failed to update card: %s".printf (e.message));
+        } finally {
+            loading = false;
         }
-        loading = false;
+        return false;
     }
 
     private async void _sync_deck_labels (Services.Deck.DeckClient deck_client) throws Error {

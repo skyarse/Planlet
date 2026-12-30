@@ -22,7 +22,7 @@ class SyncWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as PlanletApp
         val outcome = app.repository.syncAll()
-        return if (outcome.isSuccess) Result.success() else Result.retry()
+        return if (outcome.isSuccess || outcome.exceptionOrNull() is PendingSyncException) Result.success() else Result.retry()
     }
 
     companion object {

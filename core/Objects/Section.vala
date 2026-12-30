@@ -536,7 +536,7 @@ public class Objects.Section : Objects.BaseObject {
         vcal.add_property (new ICal.Property.prodid ("-//Planlet App (https://github.com/skyarse/Planlet)//EN"));
 
         ICal.Component ical = new ICal.Component.vtodo ();
-        ical.set_uid (id);
+        ical.set_uid (Services.CalDAV.CalDAVClient.remote_uid (id));
         ical.set_dtstamp (new ICal.Time.current_with_zone (ICal.Timezone.get_utc_timezone ()));
         ical.set_summary (CALDAV_PREFIX + name);
         ical.set_status (ICal.PropertyStatus.NEEDSACTION);
@@ -554,7 +554,7 @@ public class Objects.Section : Objects.BaseObject {
         if (ical_vtodo == null) {
             return;
         }
-        id = ical_vtodo.get_uid () ?? "";
+        id = Services.CalDAV.CalDAVClient.local_uid (project_id, ical_vtodo.get_uid () ?? "");
         var summary = ical_vtodo.get_summary ();
         if (summary != null && summary.has_prefix (CALDAV_PREFIX)) {
             name = summary.substring (CALDAV_PREFIX.length).strip ();

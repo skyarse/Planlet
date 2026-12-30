@@ -5,7 +5,9 @@ test_caldav_integration = executable(
     install: false
 )
 
-test('caldav-integration', test_caldav_integration, timeout: 60, suite: ['caldav-integration'])
+test('caldav-integration', find_program('python3'),
+    args: [join_paths(meson.current_source_dir(), 'caldav', 'run-caldav-suite.py'), test_caldav_integration],
+    timeout: 60, suite: ['caldav', 'caldav-integration'])
 
 test_cli_sources = [
     'test-cli-runner.vala',

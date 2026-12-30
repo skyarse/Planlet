@@ -31,6 +31,8 @@ class CalDAVState:
         self.modes = {
             "force_401": False,
             "force_429": False,
+            "calendar_component": "VTODO",
+            "reject_properties": False,
             "force_500": False,
             "sync_collection_fail_412": False,
             "put_status": 204,
@@ -407,6 +409,11 @@ def make_handler(expected_user: str, expected_pass: str):
                         "<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>"
                         "<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
                     ]
+                    component = STATE.modes["calendar_component"]
+                    supported = (
+                        f'<cal:supported-calendar-component-set><cal:comp name="{escape(component)}"/></cal:supported-calendar-component-set>'
+                        if component else ""
+                    )
                     for slug, cal in STATE.calendars.items():
                         responses.append(
                             f"<d:response><d:href>/dav/calendars/testuser/{slug}/</d:href>"
@@ -416,7 +423,7 @@ def make_handler(expected_user: str, expected_pass: str):
                             f"<d:sync-token>{escape(cal['sync_token'])}</d:sync-token>"
                             f"<ical:calendar-color>{escape(cal['color'])}</ical:calendar-color>"
                             f"<cal:calendar-description>{escape(cal['description'])}</cal:calendar-description>"
-                            '<cal:supported-calendar-component-set><cal:comp name="VTODO"/></cal:supported-calendar-component-set>'
+                            f"{supported}"
                             "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
                         )
                 xml = (
@@ -588,6 +595,9 @@ def make_handler(expected_user: str, expected_pass: str):
                     return
                 existing = cal["items"].get(filename)
                 if_match = self.headers.get("If-Match")
+                if self.headers.get("If-None-Match") == "*" and existing:
+                    self._send(412, "Precondition Failed")
+                    return
                 if if_match and existing and if_match.strip() != existing["etag"]:
                     self._send(412, "Precondition Failed")
                     return
@@ -646,6 +656,12 @@ def make_handler(expected_user: str, expected_pass: str):
                 if not src_cal or not dst_cal or src_parts[4] not in src_cal["items"]:
                     self._send(404, "Not Found")
                     return
+                if self.headers.get("If-Match") != src_cal["items"][src_parts[4]]["etag"]:
+                    self._send(412, "Precondition Failed")
+                    return
+                if dst_parts[4] in dst_cal["items"] and self.headers.get("Overwrite") == "F":
+                    self._send(412, "Precondition Failed")
+                    return
                 ics = src_cal["items"][src_parts[4]]["ics"]
                 STATE.put_item_unlocked(dst_parts[3], dst_parts[4], ics)
                 STATE.delete_item_unlocked(src_parts[3], src_parts[4])
@@ -672,6 +688,14 @@ def make_handler(expected_user: str, expected_pass: str):
                 cal = STATE.calendars.get(slug)
                 if cal is None:
                     self._send(404, "Not Found")
+                    return
+                if STATE.modes["reject_properties"]:
+                    self._send(207, (
+                        '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/</d:href>'
+                        '<d:propstat><d:prop><d:displayname/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat>'
+                        '<d:propstat><d:prop/><d:status>HTTP/1.1 200 OK</d:status></d:propstat>'
+                        '</d:response></d:multistatus>'
+                    ), "application/xml")
                     return
                 for elem in root.iter():
                     tag = elem.tag.split("}")[-1]

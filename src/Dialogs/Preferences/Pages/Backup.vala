@@ -740,6 +740,9 @@ public class Dialogs.Preferences.Pages.Backup : Dialogs.Preferences.Pages.BasePa
 
                 dialog.body_use_markup = true;
                 dialog.add_response ("cancel", _("Cancel"));
+                if (backup.recovery_items.size > 0) {
+                    dialog.body += "\n\n" + _("Unsynced changes (%d) will be copied to a local project for review. Check the server before moving them back. Deletions will not be replayed.").printf (backup.recovery_items.size);
+                }
                 dialog.add_response ("restore", _("Restore Backup"));
                 dialog.set_response_appearance ("restore", Adw.ResponseAppearance.DESTRUCTIVE);
                 dialog.present (Planify._instance.main_window);

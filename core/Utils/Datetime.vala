@@ -223,6 +223,11 @@ public class Utils.Datetime {
     }
 
     public static void recurrence_to_due (ICal.Recurrence recurrence, Objects.DueDate due) {
+        due.recurrency_end = "";
+        due.end_is_date = false;
+        due.recurrency_type = RecurrencyType.NONE;
+        due.recurrency_weeks = "";
+        due.recurrency_from_completion = false;
         due.is_recurring = true;
         due.recurrency_last_day_of_month = false;
 
@@ -260,6 +265,7 @@ public class Utils.Datetime {
 
         ICal.Time until = recurrence.get_until ();
         if (!until.is_null_time ()) {
+            due.end_is_date = until.is_date ();
             due.recurrency_end = ical_to_date_time_local (until).to_string ();
         }
 

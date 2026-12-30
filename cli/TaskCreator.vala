@@ -134,9 +134,30 @@ namespace PlanifyCLI {
             return item;
         }
 
+        public static bool queue_change (Objects.Item item, bool moved) {
+            if (item.project.source_type != SourceType.CALDAV) return true;
+            if (item.project.is_deck) return false;
+            var queue = Services.CalDAV.OfflineQueue.get_default ();
+            bool queued;
+            if (item.ical_url == "") queued = queue.enqueue_create (item);
+            else if (moved) queued = queue.enqueue_move (item, item.project_id, item.calendar_data, item.etag);
+            else queued = queue.enqueue_update (item, item.calendar_data, item.etag);
+            if (!queued) return false;
+            if (moved) {
+                foreach (var child in Services.Store.instance ().get_subitems (item)) {
+                    if (!queue_change (child, true)) return false;
+                }
+            }
+            return true;
+        }
+
         public static bool save_and_notify (Objects.Item item) {
-            // Insert item into database
-            if (!Services.Store.instance ().insert_item (item)) return false;
+            var db = Services.Database.get_default ();
+            if (!db.begin_transaction ()) return false;
+            if (!Services.Store.instance ().insert_item (item) || !queue_change (item, false) || !db.commit_transaction ()) {
+                db.rollback_transaction ();
+                return false;
+            }
 
             // Notify main app via DBus
             bool dbus_notified = false;

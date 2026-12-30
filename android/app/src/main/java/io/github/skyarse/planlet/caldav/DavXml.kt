@@ -21,6 +21,7 @@ data class DavPropstat(
     val calendarData: String?,
     val isCalendar: Boolean,
     val supportsVtodo: Boolean,
+    val hasComponentSet: Boolean = false,
     val isDeletedCalendar: Boolean,
     val currentUserPrincipalHref: String?,
     val calendarHomeSetHref: String?
@@ -42,11 +43,12 @@ object DavXml {
 
     fun parseMultiStatus(xml: String): DavMultiStatus {
         val doc = parseDocument(xml)
+        require(localName(doc.documentElement).equals("multistatus", ignoreCase = true)) { "Invalid DAV listing" }
         val responses = mutableListOf<DavResponse>()
         val responseNodes = doc.getElementsByTagNameNS("*", "response")
         for (i in 0 until responseNodes.length) {
             val el = responseNodes.item(i) as? Element ?: continue
-            val href = directChildText(el, "href")?.trim() ?: continue
+            val href = requireNotNull(directChildText(el, "href")?.trim()?.takeIf { it.isNotEmpty() })
             val topStatus = parseHttpStatusCode(directChildText(el, "status"))
             val propstats = mutableListOf<DavPropstat>()
             val children = el.childNodes
@@ -66,12 +68,7 @@ object DavXml {
 
                 val isCalendar = resourcetype != null && hasDescendant(resourcetype, "calendar")
                 val isDeleted = resourcetype != null && hasDescendant(resourcetype, "deleted-calendar")
-                val supportsVtodo = if (supportedSet != null) {
-                    hasVtodoComp(supportedSet)
-                } else {
-                    false
-                }
-
+                val supportsVtodo = supportedSet == null || hasVtodoComp(supportedSet)
                 propstats.add(
                     DavPropstat(
                         statusCode = psStatus,
@@ -85,6 +82,7 @@ object DavXml {
                         calendarData = directChildText(prop, "calendar-data"),
                         isCalendar = isCalendar,
                         supportsVtodo = supportsVtodo,
+                        hasComponentSet = supportedSet != null,
                         isDeletedCalendar = isDeleted,
                         currentUserPrincipalHref = principal?.let { firstDescendantText(it, "href")?.trim() },
                         calendarHomeSetHref = homeSet?.let { firstDescendantText(it, "href")?.trim() }

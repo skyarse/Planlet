@@ -52,6 +52,29 @@ async void test_initial_sync_async () throws GLib.Error {
     active_source = (Objects.Source) login_res.data_object.get_object ();
     assert_nonnull (active_source);
 
+    yield control_post ("set-mode", """{"calendar_component":""}""");
+    var client_for_discovery = core.get_client (active_source);
+    var unrestricted = yield client_for_discovery.fetch_project_list (active_source, cancellable);
+    assert_cmpint (unrestricted.size, CompareOperator.EQ, 2);
+    foreach (var tasklist in unrestricted) tasklist.disconnect_store_signals ();
+    yield control_post ("set-mode", """{"calendar_component":"VEVENT"}""");
+    var events = yield client_for_discovery.fetch_project_list (active_source, cancellable);
+    assert_true (events.is_empty);
+    yield control_post ("set-mode", """{"calendar_component":"VTODO"}""");
+
+    var cancel = new Cancellable ();
+    ulong handler = core.sync_progress.connect ((current, total, message) => {
+        if (current == 1) cancel.cancel ();
+    });
+    try {
+        yield core.add_caldav_account (active_source, cancel);
+        assert_not_reached ();
+    } catch (IOError.CANCELLED e) {
+        core.disconnect (handler);
+    }
+    assert_true (Services.Store.instance ().get_projects_by_source (active_source.id).is_empty);
+    assert_null (Services.Store.instance ().get_source (active_source.id));
+
     HttpResponse add_res = yield core.add_caldav_account (active_source, cancellable);
     assert_true (add_res.status);
 
@@ -363,6 +386,10 @@ async void test_sync_collection_async () throws GLib.Error {
 
     assert_null (Services.Store.instance ().get_item ("race-4"));
     assert_null (Services.Store.instance ().get_section ("sec-1"));
+    var kept = Services.Store.instance ().get_item ("sec-task-1");
+    assert_nonnull (kept);
+    assert_cmpstr (kept.section_id, CompareOperator.EQ, "");
+
 
     // Force sync-collection 412 -> verify automatic ETag sync fallback skips unchanged items
     var before_etag = yield control_post ("inspect");
@@ -707,6 +734,11 @@ async void test_offline_queue_async () throws GLib.Error {
     assert_cmpint (remaining.size, CompareOperator.EQ, 1);
     assert_cmpstr (remaining[0].object_id, CompareOperator.EQ, "race-1");
     assert_true (remaining[0].stuck_error != "");
+    assert_false (yield oq.flush_source (active_source));
+    yield Services.CalDAV.Core.get_default ().sync (active_source);
+    assert_cmpstr (r1.content, CompareOperator.EQ, "Forbidden edit");
+    assert_nonnull (active_source.sync_status);
+
 
     oq.skip_entry (remaining[0].uuid);
     assert_cmpint (oq.pending_count, CompareOperator.EQ, 0);
@@ -782,6 +814,20 @@ async void test_project_emoji_and_description_sync_async () throws GLib.Error {
 
     var client = Services.CalDAV.Core.get_default ().get_client (active_source);
     var proj = tasks_project;
+
+    string original_name = proj.name;
+    proj.name = "Pending name";
+    yield control_post ("set-mode", """{"reject_properties":true}""");
+    var denied = yield client.update_project (proj);
+    assert_false (denied.status);
+    assert_true (proj.caldav_properties_pending);
+    yield client.fetch_project_details (proj, new Cancellable ());
+    assert_true (proj.name == "Pending name");
+    yield control_post ("set-mode", """{"reject_properties":false}""");
+    yield Services.CalDAV.Core.get_default ().sync (active_source);
+    assert_false (proj.caldav_properties_pending);
+    assert_true (proj.name == "Pending name");
+    proj.name = original_name;
 
     // 1. Bare emoji with empty description -> server stores only "🎬"
     proj.icon_style = ProjectIconStyle.EMOJI;
@@ -871,6 +917,158 @@ async void test_propstat_404_async () throws GLib.Error {
     assert_cmpstr (survived.content, CompareOperator.EQ, "Survived 404 propstat");
 }
 
+void test_resource_safety () {
+    var loop = new MainLoop ();
+    resource_safety.begin ((obj, res) => {
+        try {
+            resource_safety.end (res);
+        } catch (Error e) {
+            error ("%s", e.message);
+        }
+        loop.quit ();
+    });
+    loop.run ();
+}
+
+async void resource_safety () throws Error {
+    var store = Services.Store.instance ();
+    var client = Services.CalDAV.Core.get_default ().get_client (active_source);
+    var calendar = new Cancellable ();
+    string source = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:race-1\r\n" +
+        "SUMMARY:Independent task\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+    var original = store.get_item ("race-1");
+    string title = original.content;
+    var request = new Json.Builder ();
+    request.begin_object ();
+    request.set_member_name ("calendar"); request.add_string_value ("archive");
+    request.set_member_name ("filename"); request.add_string_value ("race-1.ics");
+    request.set_member_name ("ics"); request.add_string_value (source);
+    request.end_object ();
+    yield control_post ("remote-edit", Json.to_string (request.get_root (), false));
+    yield client.sync_tasklist (second_project, calendar);
+    var other = store.get_item (Services.CalDAV.CalDAVClient.local_uid (second_project.id, "race-1"));
+    assert_nonnull (other);
+    assert_true (other != original && other.content == "Independent task");
+    assert_true ("UID:race-1" in other.to_vtodo ());
+    assert_true (original.content == title && original.project_id == tasks_project.id);
+
+    var stale = new Objects.Item.from_vtodo (source, other.ical_url, second_project.id);
+    stale.extra_data = Util.generate_extra_data (other.ical_url, "\"stale\"", source);
+    var refused = yield client.delete_item (stale);
+    assert_false (refused.status);
+    assert_cmpint (refused.error_code, CompareOperator.EQ, 412);
+
+    var conflict = yield client.move_item (stale, tasks_project);
+    assert_false (conflict.status);
+    var occupied = yield client.move_item (original, second_project);
+    assert_false (occupied.status);
+    yield control_post ("set-mode", """{"move_405":true}""");
+    occupied = yield client.move_item (original, second_project);
+    assert_false (occupied.status);
+    yield control_post ("set-mode", """{"move_405":false}""");
+    var unchanged = yield client.fetch_vtodo_ex (other.ical_url);
+    assert_true ("Independent task" in unchanged.body);
+
+    other.extra_data = stale.extra_data;
+    store.set_item_trash (other, true);
+    other.delete_item ();
+    while (other.loading) yield Util.nap (5);
+    assert_false (other.is_trash);
+    assert_true (other.show_item);
+    assert_true (other.etag != stale.etag);
+    assert_nonnull (Services.Database.get_default ().get_item_by_id (other.id));
+
+    var move = new Objects.Item () { id = "move-retry", project_id = tasks_project.id, content = "Before" };
+    assert_true ((yield client.add_item (move)).status);
+    assert_true (store.insert_item (move));
+    var queue = Services.CalDAV.OfflineQueue.get_default ();
+    assert_true (queue.enqueue_move (move, second_project.id, move.calendar_data, move.etag));
+    move.project_id = second_project.id;
+    store.move_item (move, tasks_project.id, "", "");
+    move.content = "Offline title";
+    assert_true (store.update_item (move));
+    assert_true (queue.enqueue_update (move, move.calendar_data, move.etag));
+    yield control_post ("set-mode", """{"force_403_files":["move-retry.ics"]}""");
+    assert_false (yield queue.flush_source (active_source));
+    var operations = queue.get_pending_entries ();
+    assert_true (operations.size == 1 && operations[0].op == "update");
+    assert_true ("archive/" in move.ical_url);
+    yield control_post ("set-mode", """{"force_403_files":[]}""");
+    yield queue.retry_now ();
+    assert_true (queue.get_pending_entries ().is_empty);
+    var after_retry = yield client.fetch_vtodo_ex (move.ical_url);
+    assert_true ("Offline title" in after_retry.body);
+
+    string repeat_body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:recur-retry\r\n" +
+        "SUMMARY:Repeat\r\nDUE:20300101T100000\r\nRRULE:FREQ=DAILY;COUNT=3\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+    var repeat = new Objects.Item.from_vtodo (repeat_body, "", tasks_project.id);
+    assert_true ((yield client.add_item (repeat)).status);
+    assert_true (store.insert_item (repeat));
+    var before_error = repeat.due.to_string ();
+    yield control_post ("set-mode", """{"force_500":true}""");
+    assert_null (yield repeat.update_next_recurrency ());
+    assert_cmpstr (repeat.due.to_string (), CompareOperator.EQ, before_error);
+    yield control_post ("set-mode", """{"force_500":false}""");
+    var advanced = yield repeat.update_next_recurrency ();
+    assert_nonnull (advanced);
+    assert_true (advanced.get_day_of_month () == 2 && repeat.due.recurrency_count == 2);
+
+    if (store.get_source (SourceType.LOCAL.to_string ()) == null) {
+        store.insert_source (new Objects.Source () { id = SourceType.LOCAL.to_string (), source_type = SourceType.LOCAL });
+    }
+    var proj = new Objects.Project () { id = "origin", source_id = SourceType.LOCAL.to_string (), name = "Origin" };
+    store.insert_project (proj);
+    var parent = new Objects.Item () { id = "root", project_id = proj.id, content = "Keep parent",
+                                     deadline_date = "2030-01-15T12:00:00Z" };
+    assert_true (store.insert_item (parent));
+    foreach (var name in new string[] {"first", "blocked", "last"}) {
+        assert_true (store.insert_item (new Objects.Item () {
+            id = name, project_id = proj.id, parent_id = parent.id, content = name
+        }));
+    }
+    string refused_id = "move-" + Checksum.compute_for_string (ChecksumType.SHA256,
+        "origin/blocked/" + tasks_project.id);
+    yield control_post ("set-mode", "{\"force_403_files\":[\"" + refused_id + ".ics\"]}");
+    yield Util.get_default ().move_backend_type_item (parent, tasks_project, "", false);
+    assert_nonnull (store.get_item ("root"));
+    assert_nonnull (store.get_item ("blocked"));
+    assert_cmpint (parent.items.size, CompareOperator.EQ, 3);
+    yield control_post ("set-mode", """{"force_403_files":[]}""");
+    yield Util.get_default ().move_backend_type_item (parent, tasks_project, "", false);
+    assert_null (store.get_item ("root"));
+    var copied = store.get_item (refused_id).parent;
+    assert_cmpstr (copied.deadline_date, CompareOperator.EQ, "2030-01-15T12:00:00Z");
+    assert_cmpint (copied.items.size, CompareOperator.EQ, 3);
+}
+
+void test_calendar_roundtrip () {
+    string start = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:date-check\r\nSUMMARY:Task\r\n";
+    string end = "\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+    var item = new Objects.Item.from_vtodo (start +
+        "DUE:20300101T000000\r\nRRULE:FREQ=DAILY;UNTIL=20300102T000000" + end, "", tasks_project.id);
+    assert_false (item.due.is_recurrency_end);
+    item.update_from_vtodo (start + "DUE:20300101T000000\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=1,15" + end, "");
+    item.content = "Renamed";
+    assert_true (item.has_time && item.due.recurrency_end == "");
+    assert_true ("BYMONTHDAY=1,15" in item.to_vtodo ());
+    assert_true ("DUE:20300101T000000" in item.to_vtodo ());
+    item.update_from_vtodo (start + "DUE;VALUE=DATE:20300101" + end, "");
+    assert_false (item.has_time);
+    assert_true ("DUE;VALUE=DATE:20300101" in item.to_vtodo ());
+
+    assert_false (Services.CalDAV.WebDAVClient.is_same_auth_origin ("http://one.test", "https://one.test"));
+    assert_false (Services.CalDAV.WebDAVClient.is_same_auth_origin ("https://one.test", "https://two.test"));
+    assert_false (Services.CalDAV.WebDAVClient.is_same_auth_origin ("https://one.test", "http://one.test:443"));
+    bool failed = false;
+    try {
+        Services.CalDAV.WebDAVClient.validate_write_status (
+            "<d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop/><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response></d:multistatus>");
+    } catch (Error e) {
+        failed = true;
+    }
+    assert_true (failed);
+}
+
 int main (string[] args) {
     Test.init (ref args);
 
@@ -895,5 +1093,7 @@ int main (string[] args) {
     Test.add_func ("/caldav/project_emoji_and_description_sync", test_project_emoji_and_description_sync);
     Test.add_func ("/caldav/propstat_404_preserves_live_task", test_propstat_404_preserves_live_task);
 
+    Test.add_func ("/caldav/resource_safety", test_resource_safety);
+    Test.add_func ("/caldav/calendar_roundtrip", test_calendar_roundtrip);
     return Test.run ();
 }

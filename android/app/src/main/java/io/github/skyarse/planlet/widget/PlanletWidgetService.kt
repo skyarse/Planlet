@@ -23,6 +23,13 @@ class PlanletWidgetService : RemoteViewsService() {
         PlanletWidgetFactory(applicationContext)
 }
 
+internal fun widgetTasks(active: List<TaskEntity>, filter: String, today: String): List<TaskEntity> =
+    when (filter) {
+        UserSettings.WIDGET_FILTER_TODAY -> active.filter { !it.dueDateIso.isNullOrBlank() && it.dueDateIso <= today }
+        UserSettings.WIDGET_FILTER_ALL -> active
+        else -> active.filter { it.projectId == filter }
+    }.take(25)
+
 private class PlanletWidgetFactory(
     private val context: Context
 ) : RemoteViewsService.RemoteViewsFactory {
@@ -39,14 +46,7 @@ private class PlanletWidgetFactory(
         }
         val filter = app.preferences.settings.value.widgetFilter
         val todayIso = LocalDate.now().toString()
-        items = when (filter) {
-            UserSettings.WIDGET_FILTER_TODAY -> {
-                val due = allActive.filter { !it.dueDateIso.isNullOrBlank() && it.dueDateIso <= todayIso }
-                (if (due.isNotEmpty()) due else allActive).take(25)
-            }
-            UserSettings.WIDGET_FILTER_ALL -> allActive.take(25)
-            else -> allActive.filter { it.projectId == filter }.take(25)
-        }
+        items = widgetTasks(allActive, filter, todayIso)
     }
 
     override fun onDestroy() {

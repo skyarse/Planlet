@@ -129,7 +129,7 @@ public class Services.CalDAV.WebDAVClient : GLib.Object {
         return uri.get_scheme ().down () == "https" ? 443 : 80;
     }
 
-    private static bool is_same_auth_origin (string from_url, string to_url) {
+    public static bool is_same_auth_origin (string from_url, string to_url) {
         try {
             var a = GLib.Uri.parse (from_url, GLib.UriFlags.NONE);
             var b = GLib.Uri.parse (to_url, GLib.UriFlags.NONE);
@@ -140,13 +140,27 @@ public class Services.CalDAV.WebDAVClient : GLib.Object {
             }
             int port_a = effective_port (a);
             int port_b = effective_port (b);
-            if (port_a == port_b) {
-                return true;
-            }
-            // Allow standard http:80 -> https:443 upgrade on the same host.
-            return a.get_scheme ().down () == "http" && b.get_scheme ().down () == "https" && port_a == 80 && port_b == 443;
+            if (a.get_userinfo () != null || b.get_userinfo () != null) return false;
+            return port_a == port_b && a.get_scheme ().down () == b.get_scheme ().down ();
         } catch (Error e) {
             return false;
+        }
+    }
+
+    public static void validate_write_status (string body) throws Error {
+        var multi = new WebDAVMultiStatus.from_string (body);
+        var responses = multi.responses ();
+        if (responses.size == 0) throw new IOError.INVALID_DATA ("Empty WebDAV response");
+        foreach (var response in responses) {
+            var props = response.propstats ();
+            if ((response.status != 0 || props.size == 0) && (response.status < 200 || response.status >= 300)) {
+                throw new IOError.FAILED ("WebDAV resource update failed: HTTP %u".printf (response.status));
+            }
+            foreach (var prop in props) {
+                if (prop.status < 200 || prop.status >= 300) {
+                    throw new IOError.FAILED ("WebDAV property update failed: HTTP %u".printf (prop.status));
+                }
+            }
         }
     }
 
@@ -158,6 +172,9 @@ public class Services.CalDAV.WebDAVClient : GLib.Object {
         for (int redirect_count = 0; redirect_count <= MAX_REDIRECTS; redirect_count++) {
             Services.LogService.get_default ().debug ("WebDAV", "%s %s".printf (method, abs_url));
 
+            if (!is_same_auth_origin (base_url, abs_url)) {
+                throw new IOError.PERMISSION_DENIED ("Unexpected CalDAV server");
+            }
             var msg = new Soup.Message (method, abs_url);
             if (msg == null)
                 throw new GLib.IOError.FAILED ("Invalid URL: %s".printf (abs_url));
@@ -281,6 +298,9 @@ public class Services.CalDAV.WebDAVClient : GLib.Object {
             string? last_mod = msg.response_headers.get_one ("Last-Modified");
             last_response_etag = etag;
 
+            if (msg.status_code == Soup.Status.MULTI_STATUS && (method == "PROPPATCH" || method == "DELETE")) {
+                validate_write_status ((string) response_data);
+            }
             return new WebDAVResult ((string) response_data, etag, last_mod);
         }
 
