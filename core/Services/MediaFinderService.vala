@@ -65,6 +65,14 @@ public class Services.MediaTaskMatch : GLib.Object {
         }
     }
 
+    public bool has_episodes {
+        get { return has_playable || unwatched_files.size > 0; }
+    }
+
+    public bool needs_episode_menu {
+        get { return has_episodes && (!has_playable || unwatched_files.size > 1); }
+    }
+
     public bool has_link {
         get {
             return link != "" && Services.MediaFinderService.is_valid_endpoint_url (link);
@@ -668,11 +676,24 @@ public class Services.MediaFinderService : GLib.Object {
                 }
             }
 
-            if (match.next_file == null && match.unwatched_files.size > 0) {
+            // Older indexes omit nextFile. An explicit null means the next episode is missing.
+            if (!entry_obj.has_member ("nextFile") && match.unwatched_files.size > 0) {
                 match.next_file = match.unwatched_files[0];
             }
+            if (match.has_playable) {
+                bool listed = false;
+                foreach (var entry in match.unwatched_files) {
+                    if (entry.path == match.next_file.path) {
+                        listed = true;
+                        break;
+                    }
+                }
+                if (!listed) {
+                    match.unwatched_files.insert (0, match.next_file);
+                }
+            }
 
-            if (match.has_folder || match.has_playable || match.has_link) {
+            if (match.has_folder || match.has_episodes || match.has_link) {
                 result[uid] = match;
             }
         });
@@ -834,7 +855,7 @@ public class Services.MediaFinderService : GLib.Object {
             return false;
         }
         var m = remote_matches_by_uid[uid];
-        return m.has_folder || m.has_playable;
+        return m.has_folder || m.has_episodes;
     }
 
     public Services.MediaTaskMatch? get_match_for_item (Objects.Item? item) {
@@ -1273,7 +1294,7 @@ public class Services.MediaFinderService : GLib.Object {
                     remote_matches_by_uid = parsed;
                     int r_local = 0;
                     foreach (var entry in parsed.entries) {
-                        if (entry.value.has_folder || entry.value.has_playable) {
+                        if (entry.value.has_folder || entry.value.has_episodes) {
                             r_local++;
                         }
                     }
@@ -1345,7 +1366,7 @@ public class Services.MediaFinderService : GLib.Object {
         );
     }
 
-    private async void open_absolute_file_async (Gtk.Window? parent, string local_path) {
+    private async void open_absolute_file_async (Gtk.Window? parent, string local_path, bool ask_once) {
         var file = GLib.File.new_for_path (local_path);
         try {
             yield file.query_info_async (
@@ -1359,9 +1380,8 @@ public class Services.MediaFinderService : GLib.Object {
             return;
         }
 
-        var launcher = new Gtk.FileLauncher (file);
         try {
-            yield launcher.launch (parent, null);
+            yield MediaPlayer.open (parent, file, ask_once);
         } catch (Error e) {
             if (!(e is Gtk.DialogError.DISMISSED)) {
                 send_open_error_toast (local_path, e.message);
@@ -1465,16 +1485,16 @@ public class Services.MediaFinderService : GLib.Object {
         }
     }
 
-    public async void open_match_file_async (Gtk.Window? parent, Services.MediaFileEntry entry) {
+    public async void open_match_file_async (Gtk.Window? parent, Services.MediaFileEntry entry, bool ask_once = false) {
         if (entry.sortbox_id > 0) {
             yield sortbox_trigger_async ("open_download", entry);
             return;
         }
         if (entry.is_absolute_path) {
-            yield open_absolute_file_async (parent, entry.path);
+            yield open_absolute_file_async (parent, entry.path, ask_once);
             return;
         }
-        yield open_file_async (parent, entry.path);
+        yield open_file_async (parent, entry.path, ask_once);
     }
 
     public async void open_match_folder_async (Gtk.Window? parent, Services.MediaTaskMatch match) {
@@ -1491,7 +1511,7 @@ public class Services.MediaFinderService : GLib.Object {
         yield open_folder_async (parent, match.disk_folder_path, highlight);
     }
 
-    public async void open_file_async (Gtk.Window? parent, string remote_rel_path) {
+    public async void open_file_async (Gtk.Window? parent, string remote_rel_path, bool ask_once = false) {
         string? local_path = resolve_local_path (get_root_path (), remote_rel_path);
         if (local_path == null) {
             Services.EventBus.get_default ().send_toast (
@@ -1499,7 +1519,7 @@ public class Services.MediaFinderService : GLib.Object {
             );
             return;
         }
-        yield open_absolute_file_async (parent, local_path);
+        yield open_absolute_file_async (parent, local_path, ask_once);
     }
 
     public async void open_folder_async (Gtk.Window? parent, string remote_folder_path, string? highlight_rel_path = null) {

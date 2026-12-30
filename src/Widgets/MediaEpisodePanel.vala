@@ -222,7 +222,7 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
 
         visible = true;
 
-        bool has_local = match.has_folder || match.has_playable;
+        bool has_local = match.has_folder || match.has_episodes;
 
         if (has_local) {
             header_icon.icon_name = "folder-symbolic";
@@ -239,6 +239,9 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
             }
 
             play_next_button.visible = match.has_playable;
+            if (!match.has_playable && match.has_episodes) {
+                folder_label.label = _("Next episode unavailable");
+            }
             if (match.has_playable) {
                 string ep_label = match.next_file.episode.strip ();
                 play_next_label.label = ep_label != "" ? _("Watch %s").printf (ep_label) : _("Watch");
@@ -296,7 +299,7 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
 
         for (int i = 0; i < limit; i++) {
             var file_entry = current_match.unwatched_files[i];
-            episodes_box.append (build_episode_row (file_entry));
+            episodes_box.append (Widgets.MediaPlaybackMenu.episode_row (file_entry));
         }
 
         if (total > MAX_VISIBLE_EPISODES) {
@@ -309,45 +312,6 @@ public class Widgets.MediaEpisodePanel : Adw.Bin {
         } else {
             show_more_button.visible = false;
         }
-    }
-
-    private Gtk.Widget build_episode_row (Services.MediaFileEntry file_entry) {
-        var play_icon = new Gtk.Image.from_icon_name ("media-playback-start-symbolic") {
-            pixel_size = 12,
-            css_classes = { "dimmed" }
-        };
-
-        var label = new Gtk.Label (file_entry.display_label ()) {
-            xalign = 0,
-            ellipsize = Pango.EllipsizeMode.END,
-            hexpand = true,
-            css_classes = { "caption" }
-        };
-
-        var row_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-        row_box.append (play_icon);
-        row_box.append (label);
-
-        string size_str = Services.MediaFinderService.format_file_size (file_entry.size);
-        if (size_str != "") {
-            var size_label = new Gtk.Label (size_str) {
-                css_classes = { "caption", "dimmed" }
-            };
-            row_box.append (size_label);
-        }
-
-        var target_entry = file_entry;
-        var btn = new Gtk.Button () {
-            child = row_box,
-            tooltip_text = file_entry.name,
-            css_classes = { "flat", "media-episode-row" }
-        };
-        btn.clicked.connect (() => {
-            var parent_win = get_root () as Gtk.Window;
-            Services.MediaFinderService.get_default ().open_match_file_async.begin (parent_win, target_entry);
-        });
-
-        return btn;
     }
 
     public void clean_up () {

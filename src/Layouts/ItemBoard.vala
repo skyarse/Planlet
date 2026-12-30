@@ -466,15 +466,7 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
             }
         })] = detail_gesture_click;
 
-        signals_map[media_play_button.clicked.connect (() => {
-            var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
-            if (match != null && match.has_playable) {
-                Services.MediaFinderService.get_default ().open_match_file_async.begin (
-                    get_root () as Gtk.Window,
-                    match.next_file
-                );
-            }
-        })] = media_play_button;
+        Widgets.MediaPlaybackMenu.attach (media_play_button, item);
 
         signals_map[media_folder_button.clicked.connect (() => {
             var match = Services.MediaFinderService.get_default ().get_match_for_item (item);
@@ -768,14 +760,8 @@ public class Layouts.ItemBoard : Layouts.ItemBase {
             media_folder_button.visible = false;
             media_link_button.visible = false;
         } else {
-            bool has_local = match.has_playable || match.has_folder;
-            media_play_button.visible = match.has_playable;
-            if (match.has_playable) {
-                string ep = match.next_file.episode.strip ();
-                media_play_button.tooltip_text = ep != ""
-                    ? _("Watch %s — %s").printf (ep, match.next_file.name)
-                    : _("Watch %s").printf (match.next_file.name);
-            }
+            bool has_local = match.has_episodes || match.has_folder;
+            Widgets.MediaPlaybackMenu.update_button (media_play_button, match);
 
             media_folder_button.visible = match.has_folder;
             if (match.has_folder) {

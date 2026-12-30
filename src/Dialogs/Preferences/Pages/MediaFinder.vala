@@ -20,6 +20,7 @@
 public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.BasePage {
     private Adw.SwitchRow enabled_row;
     private Adw.ComboRow project_row;
+    private Adw.ComboRow player_row;
     private Adw.SwitchRow sortbox_row;
     private Adw.PreferencesGroup sortbox_group;
     private Adw.PreferencesGroup local_folders_group;
@@ -98,6 +99,37 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
         var general_group = new Adw.PreferencesGroup ();
         general_group.add (enabled_row);
         general_group.add (project_row);
+
+        var names = new Gtk.StringList (null);
+        var modes = new Gee.ArrayList<string> ();
+        names.append (_("Always ask"));
+        modes.add ("ask");
+        names.append (_("System default"));
+        modes.add ("system");
+        var players = Services.MediaPlayer.available ();
+        if (players.size > 0) {
+            names.append (_("Remember the last player"));
+            modes.add ("last");
+            foreach (var app in players) {
+                names.append (app.get_display_name ());
+                modes.add ("app:" + app.get_id ());
+            }
+        }
+        int saved = modes.index_of (gsettings.get_string ("media-player"));
+        player_row = new Adw.ComboRow () {
+            title = _("Video player"),
+            subtitle = players.size > 0
+                ? _("For local files and the remote index. Sortbox opens its own downloads.")
+                : _("Your desktop handles player selection. Sortbox opens its own downloads."),
+            model = names,
+            selected = (uint) int.max (0, saved)
+        };
+        general_group.add (player_row);
+        signal_map[player_row.notify["selected"].connect (() => {
+            if (player_row.selected < modes.size) {
+                gsettings.set_string ("media-player", modes[(int) player_row.selected]);
+            }
+        })] = player_row;
 
         // Sortbox group (works standalone without any server or n8n)
         sortbox_row = new Adw.SwitchRow () {
@@ -410,6 +442,7 @@ public class Dialogs.Preferences.Pages.MediaFinder : Dialogs.Preferences.Pages.B
     private void update_sensitivity () {
         bool active = enabled_row.active;
         project_row.sensitive = active;
+        player_row.sensitive = active;
         sortbox_group.sensitive = active;
         local_folders_group.sensitive = active;
         connection_group.sensitive = active;

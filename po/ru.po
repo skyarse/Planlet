@@ -5479,3 +5479,45 @@ msgstr "Не удалось открыть ZIP-копию: %s"
 
 msgid "Failed to restore backup. Previous data was kept."
 msgstr "Не удалось восстановить копию. Данные сохранены."
+
+msgid "Video player"
+msgstr "Видеоплеер"
+
+msgid "Choose a player"
+msgstr "Выберите плеер"
+
+msgid "Other…"
+msgstr "Другой…"
+
+msgid "Play"
+msgstr "Воспроизвести"
+
+msgid "Always ask"
+msgstr "Всегда спрашивать"
+
+msgid "System default"
+msgstr "Системный по умолчанию"
+
+msgid "Remember the last player"
+msgstr "Запоминать последний плеер"
+
+msgid "For local files and the remote index. Sortbox opens its own downloads."
+msgstr "Для локальных файлов и серий из внешнего каталога. Загрузки Sortbox открывает сам."
+
+msgid "Your desktop handles player selection. Sortbox opens its own downloads."
+msgstr "Выбор плеера доступен в системном окне. Загрузки Sortbox открывает сам."
+
+msgid "Choose an episode"
+msgstr "Выбрать серию"
+
+msgid "Next episode unavailable"
+msgstr "Следующая серия недоступна"
+
+msgid "Right-click to choose a player"
+msgstr "Правая кнопка мыши — выбрать плеер"
+
+msgid "Next"
+msgstr "Следующая"
+
+msgid "Open with another player"
+msgstr "Открыть в другом плеере"

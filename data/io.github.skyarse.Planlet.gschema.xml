@@ -431,6 +431,17 @@
             <description>Project ID where media playback and folder buttons are displayed. Empty applies to all projects.</description>
         </key>
 
+        <key name="media-player" type="s">
+            <default>'ask'</default>
+            <summary>Video player for local media</summary>
+            <description>Use ask, system, last, or app: followed by a desktop application ID.</description>
+        </key>
+
+        <key name="media-last-player" type="s">
+            <default>''</default>
+            <summary>Last successfully selected video player</summary>
+        </key>
+
         <key name="media-finder-sortbox-enabled" type="b">
             <default>false</default>
             <summary>Enable Sortbox integration</summary>

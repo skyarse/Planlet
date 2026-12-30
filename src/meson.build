@@ -66,6 +66,7 @@ sources = files(
   'Widgets/Attachments.vala',
   'Widgets/AttachmentRow.vala',
   'Widgets/MediaEpisodePanel.vala',
+  'Widgets/MediaPlaybackMenu.vala',
   'Widgets/ItemChangeHistoryRow.vala',
   'Widgets/ErrorView.vala',
   'Widgets/CompletedTaskRow.vala',
