@@ -656,13 +656,15 @@ jobs:
 
   security:
     if: needs.prepare.outputs.skip_build != 'true'
-    needs: [prepare, packages]
+    needs: [prepare, packages, android]
     permissions:
       contents: read
       security-events: write
-    uses: skyarse/ci-workflows/.github/workflows/trivy.yml@174745a0f540424747676ab57584236d6b623a5f # v1.1.0
+    uses: skyarse/ci-workflows/.github/workflows/trivy.yml@7cc365c77dd654e740cdff53b854055780722b17
     with:
+      source-sha: ${{ needs.prepare.outputs.target_sha }}
       title: Trivy pre-release scan (${{ github.ref_name }})
+      apk-artifact: android-apk
       appimage-artifact: appimage-x86_64
       flatpak-artifact: flatpak-x86_64
       sarif-category: planlet
@@ -682,6 +684,11 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Confirm the Trivy security check is current before publishing
+        uses: skyarse/ci-workflows/.github/actions/trivy@7cc365c77dd654e740cdff53b854055780722b17
+        with:
+          phase: publish
+          valid-until: ${{ needs.security.outputs.valid-until }}
       - name: Deploy Flatpak OSTree repository to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
@@ -719,6 +726,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: android-apk
+      - name: Confirm the Trivy security check is current before publishing
+        uses: skyarse/ci-workflows/.github/actions/trivy@7cc365c77dd654e740cdff53b854055780722b17
+        with:
+          phase: publish
+          valid-until: ${{ needs.security.outputs.valid-until }}
+          digest: ${{ needs.security.outputs.digest }}
+          package-dirs: |
+            .
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
