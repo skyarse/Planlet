@@ -130,6 +130,15 @@ async void test_initial_sync_async () throws GLib.Error {
     assert_nonnull (sec_task);
     assert_cmpstr (sec_task.section_id, CompareOperator.EQ, "sec-1");
     assert_cmpstr (sec_task.parent_id, CompareOperator.EQ, "");
+
+    // A stale or missing section version must never authorize removal.
+    foreach (string version in new string[] { "\"stale\"", "", "*" }) {
+        var outdated = new Objects.Section ();
+        outdated.extra_data = Util.generate_extra_data (sec.ical_url, version, "");
+        var refused = yield client_for_discovery.delete_section (outdated);
+        assert_false (refused.status);
+        assert_cmpint (refused.error_code, CompareOperator.EQ, 412);
+    }
 }
 
 /* 2. VTODO round-trip preserves third-party fields & escapes VALARM cleanly */

@@ -242,6 +242,6 @@
     <string name="backup_invalid">Choose a valid Planlet Android backup. Desktop backups use a different format.</string>
     <string name="caldav_project_pending">The server rejected the project. Its contents are saved on this device for the next sync.</string>
     <string name="caldav_move_pending">The task could not be moved on the server. Your changes are still queued.</string>
-    <string name="caldav_delete_conflict">Task deletion canceled. The server version could not be verified or has changed. Sync again before deleting.</string>
+    <string name="caldav_delete_conflict">Deletion canceled. The server version could not be verified or has changed. Sync again before deleting.</string>
     <string name="caldav_conflict">Conflicting changes. Your edits are still queued. Review both versions before retrying.</string>
 </resources>

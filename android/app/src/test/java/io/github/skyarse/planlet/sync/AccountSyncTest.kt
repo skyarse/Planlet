@@ -373,16 +373,60 @@ class AccountSyncTest {
     }
 
     @Test
+    fun staleSectionDeletionRestoresRemoteEditAndNeverRetries() = runTest {
+        val url = home + "old/section.ics"
+        dao.upsertProject(old.copy(syncToken = "token"))
+        dao.insertPendingOp(PendingOpEntity(accountId = account.id, opType = PendingOpType.DELETE_SECTION,
+            entityId = "section", icalUrl = url, etag = "\"v1\""))
+        var deletes = 0
+        val dav = client { req ->
+            when (req.method) {
+                "DELETE" -> {
+                    deletes++
+                    assertEquals(url, req.url.toString())
+                    assertEquals("\"v1\"", req.header("If-Match"))
+                    412 to ""
+                }
+                "PROPFIND" -> if (req.url.toString() == home) multi(calendar("old")) else multi()
+                "REPORT" -> {
+                    val remote = "BEGIN:VCALENDAR\nBEGIN:VTODO\nUID:section\nSUMMARY:List : Renamed\nEND:VTODO\nEND:VCALENDAR"
+                    multi(resource("old/section.ics", """<d:getetag>"v2"</d:getetag><c:calendar-data>$remote</c:calendar-data>"""))
+                }
+                else -> error("Unexpected request $req")
+            }
+        }
+        assertEquals("conflict", sync.run(account, dav))
+        assertEquals("Renamed", dao.getSectionByIcalUrl(url)!!.name)
+        assertTrue(dao.pendingOpsList.isEmpty())
+        sync.run(account, dav)
+        assertEquals(1, deletes)
+    }
+
+    @Test
+    fun sectionDeletionWithoutAVersionNeverSendsDelete() = runTest {
+        for (version in listOf("", "*")) {
+            dao.insertPendingOp(PendingOpEntity(accountId = account.id, opType = PendingOpType.DELETE_SECTION,
+                entityId = "section", icalUrl = home + "old/section.ics", etag = version))
+            val issue = sync.run(account, client { req ->
+                assertEquals("PROPFIND", req.method)
+                multi()
+            })
+            assertEquals("conflict", issue)
+            assertTrue(dao.pendingOpsList.isEmpty())
+        }
+    }
+
+    @Test
     fun deletionRequiresAnExactVersionAndAcceptsMissingResources() {
         val noRequest = client { error("Unconditional deletion") }
-        assertFalse(noRequest.deleteTask(source, ""))
-        assertFalse(noRequest.deleteTask(source, "*"))
+        assertFalse(noRequest.deleteVtodo(source, ""))
+        assertFalse(noRequest.deleteVtodo(source, "*"))
         for (code in listOf(204, 404, 410)) {
             val dav = client {
                 assertEquals("\"v1\"", it.header("If-Match"))
                 code to ""
             }
-            assertTrue(dav.deleteTask(source, "\"v1\""))
+            assertTrue(dav.deleteVtodo(source, "\"v1\""))
         }
     }
 

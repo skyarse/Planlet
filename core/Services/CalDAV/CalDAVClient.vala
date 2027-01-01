@@ -1034,7 +1034,7 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
             headers = new HashTable<string, string> (str_hash, str_equal);
             headers.insert ("If-Match", norm_match);
             yield send_request ("DELETE", url, "", null, null, null,
-                                { Soup.Status.NO_CONTENT, Soup.Status.OK, Soup.Status.NOT_FOUND }, headers);
+                                { Soup.Status.NO_CONTENT, Soup.Status.OK, Soup.Status.NOT_FOUND, Soup.Status.GONE }, headers);
             response.status = true;
         } catch (Error e) {
             if ("HTTP 412" in e.message) {
@@ -1280,27 +1280,8 @@ public class Services.CalDAV.CalDAVClient : Services.CalDAV.WebDAVClient {
     }
 
     public async HttpResponse delete_section (Objects.Section section) {
-        Services.LogService.get_default ().info ("CalDAV", "Deleting section");
-        HttpResponse response = new HttpResponse ();
-
-        try {
-            // NOT_FOUND counts as success: the section's VTODO may already have been deleted from
-            // another client, and treating that as a failure leaves a section that can never be
-            // removed here — the delete is refused every time because the server has nothing left
-            // to delete.
-            yield send_request ("DELETE", section.ical_url, "", null, null, null,
-                                { Soup.Status.NO_CONTENT, Soup.Status.OK, Soup.Status.NOT_FOUND });
-            response.status = true;
-        } catch (Error e) {
-            Services.LogService.get_default ().error ("CalDAV", "Failed to delete section: %s".printf (e.message));
-            response.error_code = e.code;
-            response.error = e.message;
-        }
-
-        return response;
+        return yield delete_url_if_match (section.ical_url, section.etag);
     }
-
-
 
     private bool is_vtodo_calendar (GXml.DomElement? resource, WebDAVResponse response) {
         if (resource == null || resource.get_elements_by_tag_name ("calendar").length == 0) return false;

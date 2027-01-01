@@ -594,11 +594,6 @@ internal class AccountSync(
                             pushSection(client, project, section)
                         }
                     }
-                    PendingOpType.DELETE_SECTION -> {
-                        if (op.icalUrl.isNotBlank()) {
-                            client.deleteResource(op.icalUrl)
-                        }
-                    }
                     PendingOpType.UPSERT_TASK -> {
                         val task = dao.getTask(op.entityId)
                         val project = task?.let { dao.getProject(it.projectId) }
@@ -633,20 +628,22 @@ internal class AccountSync(
                             movingTasks.remove(task.id)
                         }
                     }
-                    PendingOpType.DELETE_TASK -> {
-                        // Cross-account transfers can span several runs, regardless of account order.
-                        val transferred = dao.getTask(op.entityId)
-                        if (transferred != null) {
-                            // Older versions queued the source deletion without a target project ID.
-                            val destination = dao.getProject(transferred.projectId) ?: continue
-                            if (transferred.pendingSync || transferred.icalUrl == op.icalUrl) continue
-                            if (!destination.isLocal && (destination.calendarUrl.isBlank() ||
-                                    !transferred.icalUrl.startsWith(destination.calendarUrl))) continue
-                        } else if (op.targetProjectId.isNotBlank()) {
-                            continue
+                    PendingOpType.DELETE_TASK, PendingOpType.DELETE_SECTION -> {
+                        if (op.opType == PendingOpType.DELETE_TASK) {
+                            // Cross-account transfers can span several runs, regardless of account order.
+                            val transferred = dao.getTask(op.entityId)
+                            if (transferred != null) {
+                                // Older versions queued the source deletion without a target project ID.
+                                val destination = dao.getProject(transferred.projectId) ?: continue
+                                if (transferred.pendingSync || transferred.icalUrl == op.icalUrl) continue
+                                if (!destination.isLocal && (destination.calendarUrl.isBlank() ||
+                                        !transferred.icalUrl.startsWith(destination.calendarUrl))) continue
+                            } else if (op.targetProjectId.isNotBlank()) {
+                                continue
+                            }
                         }
-                        if (op.icalUrl.isNotBlank() && !client.deleteTask(op.icalUrl, op.etag)) {
-                            // Even an unchanged remote task may have no ETag and no delta to pull.
+                        if (op.icalUrl.isNotBlank() && !client.deleteVtodo(op.icalUrl, op.etag)) {
+                            // Even an unchanged remote resource may have no ETag and no delta to pull.
                             dao.invalidateProjectToken(account.id, op.icalUrl)
                             if (firstError == null) firstError = message(R.string.caldav_delete_conflict)
                         }
@@ -695,7 +692,7 @@ internal class AccountSync(
         )
         if (!finalized && dao.getSection(section.id) == null && section.icalUrl.isBlank()) {
             // Section was deleted locally while its initial PUT was in flight; clean up remote copy
-            runCatching { client.deleteTask(url, newEtag) }
+            runCatching { client.deleteVtodo(url, newEtag) }
         }
     }
 
@@ -733,7 +730,7 @@ internal class AccountSync(
             if (dao.getTask(task.id) == null) {
                 // Task was deleted locally while its initial PUT was in flight; remove the newly created remote VTODO
                 if (task.icalUrl.isBlank()) {
-                    runCatching { client.deleteTask(url, upload.etag) }
+                    runCatching { client.deleteVtodo(url, upload.etag) }
                 }
             } else {
                 // A newer local edit landed while this PUT was in flight; ensure a follow-up sync runs

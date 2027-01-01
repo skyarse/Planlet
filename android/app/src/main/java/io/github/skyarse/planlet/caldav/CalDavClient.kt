@@ -308,7 +308,7 @@ class CalDavClient(
     }
 
     // A missing validator cannot authorize removal of whatever is now at this URL.
-    internal fun deleteTask(url: String, etag: String): Boolean {
+    internal fun deleteVtodo(url: String, etag: String): Boolean {
         val version = DavXml.normalizeEtag(etag)
         if (version.isBlank() || version == "*") return false
         return try {

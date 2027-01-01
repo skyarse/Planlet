@@ -571,14 +571,12 @@ public class Objects.Section : Objects.BaseObject {
     private async void _delete_caldav_section (Services.CalDAV.CalDAVClient caldav_client) {
         loading = true;
         try {
-            // Delete all items in this section from server recursively
-            foreach (Objects.Item item in items) {
-                yield delete_item_caldav_recursive (item, caldav_client);
-            }
-
-            // Delete the section VTODO itself
-            HttpResponse caldav_response = yield caldav_client.delete_section (this);
+            // Confirm the section revision before deleting any of its children.
+            var caldav_response = yield caldav_client.delete_section (this);
             if (caldav_response.status) {
+                foreach (Objects.Item item in items) {
+                    yield delete_item_caldav_recursive (item, caldav_client);
+                }
                 Services.Store.instance ().delete_section (this);
             } else {
                 Services.EventBus.get_default ().send_error_toast (caldav_response.error_code, caldav_response.error);
