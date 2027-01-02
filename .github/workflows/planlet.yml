@@ -60,7 +60,7 @@ jobs:
           import re
           import subprocess
 
-          from release_inputs import build_inputs
+          from release_inputs import build_inputs, maintenance_only
 
           event = os.environ["EVENT_NAME"]
           ref = os.environ["REF"]
@@ -127,6 +127,10 @@ jobs:
               if path == ".github/workflows/planlet.yml":
                   if not git("ls-tree", "--name-only", latest_tag, "--", path):
                       return False
+                  history = git("log", "--first-parent", "--format=%B%x00",
+                                f"{latest_tag}..{target_sha}", "--", path)
+                  if maintenance_only(history):
+                      return True
                   before = git("show", f"{latest_tag}:{path}")
                   after = git("show", f"{target_sha}:{path}")
                   return build_inputs(before) == build_inputs(after)
@@ -165,7 +169,8 @@ jobs:
               should_release = has_build_changes
               release_mode = "manual" if should_release else "none"
           elif event == "push" and ref == "refs/heads/main":
-              if not is_dependabot_commit and has_build_changes:
+              skip_release = "[skip release]" in git("log", "-1", "--format=%B", target_sha).lower()
+              if not skip_release and not is_dependabot_commit and has_build_changes:
                   should_release = True
                   release_mode = "manual"
 
