@@ -130,7 +130,7 @@ jobs:
                   before = git("show", f"{latest_tag}:{path}")
                   after = git("show", f"{target_sha}:{path}")
                   return build_inputs(before) == build_inputs(after)
-              return path.startswith(".github/") and path != ".github/release.sh"
+              return path.startswith(".github/")
 
           is_already_released = bool(latest_tag) and (
               subprocess.run(
@@ -710,7 +710,7 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
 
   release:
-    if: needs.prepare.outputs.should_release == 'true'
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.should_release == 'true'
     needs: [prepare, tests, packages, android, security, pages]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -736,12 +736,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: appimage-x86_64
+          path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: flatpak-x86_64
+          path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: android-apk
+          path: dist
       - name: Confirm the Trivy security check is current before publishing
         uses: skyarse/ci-workflows/.github/actions/trivy@7cc365c77dd654e740cdff53b854055780722b17
         with:
@@ -749,11 +752,14 @@ jobs:
           valid-until: ${{ needs.security.outputs.valid-until }}
           digest: ${{ needs.security.outputs.digest }}
           package-dirs: |
-            .
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ needs.prepare.outputs.target_sha }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          RELEASE_MODE: ${{ needs.prepare.outputs.release_mode }}
-        run: bash .github/release.sh
+            dist
+
+      - name: Publish and verify GitHub Release
+        uses: skyarse/ci-workflows/.github/actions/publish-release@201fddcf4e87ae26c471775153b485bbdbf73ffd
+        with:
+          target-sha: ${{ needs.prepare.outputs.target_sha }}
+          version: ${{ needs.prepare.outputs.version }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          mode: ${{ needs.prepare.outputs.release_mode }}
+          valid-until: ${{ needs.security.outputs.valid-until }}
+          digest: ${{ needs.security.outputs.digest }}
