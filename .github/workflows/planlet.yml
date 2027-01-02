@@ -317,6 +317,7 @@ jobs:
           GSETTINGS_BACKEND=memory \
           meson test -C /tmp/build --suite core --suite cli --suite caldav --suite data --print-errorlogs
           python3 -m unittest discover -s test/caldav -p test_mock_safety.py
+          python3 test/test_package_checks.py
 
   packages:
     if: needs.prepare.outputs.skip_build != 'true'
@@ -500,8 +501,12 @@ jobs:
             done
 
             dbus-run-session -- flatpak remote-add --user --if-not-exists planlet "$work_root/test-local.flatpakrepo"
-            flatpak remotes --user --columns=name | grep -Fxq "planlet"
-            ! flatpak remotes --user --columns=name,options | awk '$1 == "planlet" {print $2}' | grep -Fq "no-enumerate"
+            remotes=$(flatpak remotes --user --columns=name,options)
+            if ! awk '$1 == "planlet" { found = 1; if (index($0, "no-enumerate")) hidden = 1 }
+                      END { exit (!found || hidden) }' <<<"$remotes"; then
+              echo "Missing or hidden Planlet remote" >&2
+              exit 1
+            fi
             dbus-run-session -- flatpak update --user --appstream planlet
             test -f "$HOME/.local/share/flatpak/appstream/planlet/x86_64/active/appstream.xml" || test -f "$HOME/.local/share/flatpak/appstream/planlet/x86_64/active/appstream.xml.gz"
             test -f "$HOME/.local/share/flatpak/appstream/planlet/x86_64/active/icons/128x128/io.github.skyarse.Planlet.png"
@@ -523,7 +528,10 @@ jobs:
           meta=$(flatpak info --user --show-metadata "io.github.skyarse.Planlet//$channel")
           grep -Fq "wayland" <<<"$meta"
           grep -Fq "pulseaudio" <<<"$meta"
-          ! grep -Eq "org\.gnome\.evolution|org\.gnome\.OnlineAccounts" <<<"$meta"
+          if [[ "$meta" == *org.gnome.evolution* || "$meta" == *org.gnome.OnlineAccounts* ]]; then
+            echo "Unexpected Evolution or Online Accounts permission" >&2
+            exit 1
+          fi
           test -f "$HOME/.local/share/flatpak/app/io.github.skyarse.Planlet/x86_64/$channel/active/files/share/locale/ru/LC_MESSAGES/io.github.skyarse.Planlet.mo"
           test -f "$HOME/.local/share/flatpak/exports/share/icons/hicolor/128x128/apps/io.github.skyarse.Planlet.png"
 
@@ -543,7 +551,11 @@ jobs:
           test "$(find "$work_root/AppDir/share/locale" -mindepth 1 -maxdepth 1 ! -name 'ru' ! -name 'en*' | wc -l)" -eq 0
           test -f "$work_root/AppDir/share/glib-2.0/schemas/org.gtk.gtk4.Settings.FileChooser.gschema.xml"
           test -f "$work_root/AppDir/io.github.skyarse.Planlet.png"
-          ! ls "$work_root/AppDir/lib"/libecal* "$work_root/AppDir/lib"/libgoa* >/dev/null 2>&1
+          forbidden=$(find "$work_root/AppDir/lib" -maxdepth 1 \( -name 'libecal*' -o -name 'libgoa*' \) -print -quit)
+          if [[ -n "$forbidden" ]]; then
+            echo "Unexpected bundled library: $forbidden" >&2
+            exit 1
+          fi
 
           unset FLATPAK_GPG_PRIVATE_KEY
           curl -fsSL --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o "$work_root/appimagetool.AppImage"
