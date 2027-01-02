@@ -16,3 +16,9 @@ def build_inputs(workflow: str) -> str:
         r"\1",
         workflow,
     )
+
+
+def maintenance_only(history: str) -> bool:
+    """Check all first-parent messages for workflow changes since the release."""
+    messages = [msg for msg in history.split("\0") if msg.strip()]
+    return bool(messages) and all("[skip release]" in msg.lower() for msg in messages)

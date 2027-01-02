@@ -60,7 +60,7 @@ jobs:
           import re
           import subprocess
 
-          from release_inputs import build_inputs
+          from release_inputs import build_inputs, maintenance_only
 
           event = os.environ["EVENT_NAME"]
           ref = os.environ["REF"]
@@ -127,10 +127,14 @@ jobs:
               if path == ".github/workflows/planlet.yml":
                   if not git("ls-tree", "--name-only", latest_tag, "--", path):
                       return False
+                  history = git("log", "--first-parent", "--format=%B%x00",
+                                f"{latest_tag}..{target_sha}", "--", path)
+                  if maintenance_only(history):
+                      return True
                   before = git("show", f"{latest_tag}:{path}")
                   after = git("show", f"{target_sha}:{path}")
                   return build_inputs(before) == build_inputs(after)
-              return path.startswith(".github/") and path != ".github/release.sh"
+              return path.startswith(".github/")
 
           is_already_released = bool(latest_tag) and (
               subprocess.run(
@@ -165,7 +169,8 @@ jobs:
               should_release = has_build_changes
               release_mode = "manual" if should_release else "none"
           elif event == "push" and ref == "refs/heads/main":
-              if not is_dependabot_commit and has_build_changes:
+              skip_release = "[skip release]" in git("log", "-1", "--format=%B", target_sha).lower()
+              if not skip_release and not is_dependabot_commit and has_build_changes:
                   should_release = True
                   release_mode = "manual"
 
@@ -633,7 +638,9 @@ jobs:
             echo "ANDROID_KEYSTORE_BASE64 secret is required for stable releases." >&2
             exit 1
           fi
-          gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
+          gradle --init-script ../.github/trivy.gradle --write-locks testDebugUnitTest assembleRelease --no-daemon --stacktrace
+          test -s app/gradle.lockfile
+          cp app/gradle.lockfile app/build/outputs/apk/release/
           apk="app/build/outputs/apk/release/app-release.apk"
           apksigner=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           cert_info=$("$apksigner" verify --print-certs "$apk")
@@ -651,18 +658,22 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-apk
-          path: android/app/build/outputs/apk/release/Planlet-android.apk
+          path: |
+            android/app/build/outputs/apk/release/Planlet-android.apk
+            android/app/build/outputs/apk/release/gradle.lockfile
           if-no-files-found: error
 
   security:
     if: needs.prepare.outputs.skip_build != 'true'
-    needs: [prepare, packages]
+    needs: [prepare, packages, android]
     permissions:
       contents: read
       security-events: write
-    uses: skyarse/ci-workflows/.github/workflows/trivy.yml@174745a0f540424747676ab57584236d6b623a5f # v1.1.0
+    uses: skyarse/ci-workflows/.github/workflows/trivy.yml@d46b91cd7b1bcbd0db7476f2113a5d636cb97352
     with:
+      source-sha: ${{ needs.prepare.outputs.target_sha }}
       title: Trivy pre-release scan (${{ github.ref_name }})
+      apk-artifact: android-apk
       appimage-artifact: appimage-x86_64
       flatpak-artifact: flatpak-x86_64
       sarif-category: planlet
@@ -682,12 +693,17 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Confirm the Trivy security check is current before publishing
+        uses: skyarse/ci-workflows/.github/actions/trivy@d46b91cd7b1bcbd0db7476f2113a5d636cb97352
+        with:
+          phase: publish
+          valid-until: ${{ needs.security.outputs.valid-until }}
       - name: Deploy Flatpak OSTree repository to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
 
   release:
-    if: needs.prepare.outputs.should_release == 'true'
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.should_release == 'true'
     needs: [prepare, tests, packages, android, security, pages]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -713,16 +729,30 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: appimage-x86_64
+          path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: flatpak-x86_64
+          path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: android-apk
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ needs.prepare.outputs.target_sha }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          RELEASE_MODE: ${{ needs.prepare.outputs.release_mode }}
-        run: bash .github/release.sh
+          path: dist
+      - name: Confirm the Trivy security check is current before publishing
+        uses: skyarse/ci-workflows/.github/actions/trivy@d46b91cd7b1bcbd0db7476f2113a5d636cb97352
+        with:
+          phase: publish
+          valid-until: ${{ needs.security.outputs.valid-until }}
+          digest: ${{ needs.security.outputs.digest }}
+          package-dirs: |
+            dist
+
+      - name: Publish and verify GitHub Release
+        uses: skyarse/ci-workflows/.github/actions/publish-release@201fddcf4e87ae26c471775153b485bbdbf73ffd
+        with:
+          target-sha: ${{ needs.prepare.outputs.target_sha }}
+          version: ${{ needs.prepare.outputs.version }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          mode: ${{ needs.prepare.outputs.release_mode }}
+          valid-until: ${{ needs.security.outputs.valid-until }}
+          digest: ${{ needs.security.outputs.digest }}

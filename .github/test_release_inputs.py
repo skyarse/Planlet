@@ -1,6 +1,6 @@
 import unittest
 
-from release_inputs import build_inputs
+from release_inputs import build_inputs, maintenance_only
 
 
 class ReleaseInputs(unittest.TestCase):
@@ -25,6 +25,13 @@ class ReleaseInputs(unittest.TestCase):
             "a" * 40 + " # v1.0.1", "b" * 40 + " # v1.1.0"
         )
         self.assertEqual(build_inputs(self.workflow), build_inputs(changed))
+
+    def test_only_explicit_maintenance_skips_a_workflow_release(self):
+        merge = "Merge pull request #2\n\nUpdate scans [skip release]\0"
+        self.assertTrue(maintenance_only(merge + "\nUpdate plan [SKIP RELEASE]\0"))
+        self.assertFalse(maintenance_only(merge + "\nChange packaging\0"))
+        self.assertFalse(maintenance_only("Change packaging\0"))
+        self.assertFalse(maintenance_only(""))
 
     def test_package_changes_still_publish(self):
         for command in ("build", "assemble", "verify"):
