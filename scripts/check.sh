@@ -43,6 +43,7 @@ if command -v utaru-dev >/dev/null; then
     runner=(utaru-dev)
 fi
 "${runner[@]}" python3 -m unittest discover -s test/caldav -p test_mock_safety.py
+python3 test/test_package_checks.py
 
 cd android
 gradle --no-daemon --max-workers=1 \
